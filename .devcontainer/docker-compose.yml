@@ -1,0 +1,35 @@
+# Compose overlay used only by the Dev Container. It is deliberately NOT part
+# of the root docker-compose.yml, so `docker compose up` and ./dev.sh never
+# start an extra container for people who do not use VS Code.
+#
+# The service mounts the same named volumes as every other Node service, which
+# is the whole point: without them the editor's TypeScript server sees empty
+# node_modules directories and cannot resolve a single import.
+
+# Paths below are relative to the PROJECT directory (the directory of the first
+# -f file, i.e. the repository root) — not to this file. Writing `..` here
+# mounts the repository's parent directory into the container.
+services:
+  devcontainer:
+    build:
+      context: .
+      dockerfile: infra/docker/dev.Dockerfile
+    image: rebms-dev:latest
+    working_dir: /workspace
+    command: sleep infinity
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - .:/workspace
+      - workspace_modules:/workspace/node_modules
+      - api_modules:/workspace/apps/api/node_modules
+      - web_modules:/workspace/apps/web/node_modules
+      - shared_modules:/workspace/packages/shared/node_modules
+      - db_modules:/workspace/packages/db/node_modules
+      - pnpm_store:/pnpm
+    depends_on:
+      postgres:
+        condition: service_healthy
+      meilisearch:
+        condition: service_started

@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The app connects as the restricted role created by the migrations, so the
+  # audit-immutability tests assert something real. Migrations use the owner.
+  DATABASE_URL: postgresql://rebms_app:rebms_app@localhost:5432/rebms?schema=public
+  DIRECT_URL: postgresql://rebms:rebms@localhost:5432/rebms?schema=public
+  MEILI_HOST: http://localhost:7700
+  MEILI_MASTER_KEY: ci_master_key
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: rebms
+          POSTGRES_PASSWORD: rebms
+          POSTGRES_DB: rebms
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rebms -d rebms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+      meilisearch:
+        image: getmeili/meilisearch:v1.11
+        env:
+          MEILI_ENV: development
+          MEILI_MASTER_KEY: ci_master_key
+          MEILI_NO_ANALYTICS: 'true'
+        ports: ['7700:7700']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @rebms/db run generate
+
+      - name: Formatting
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Apply migrations
+        run: pnpm --filter @rebms/db run migrate:deploy
+
+      # Catches a schema.prisma edited without a matching migration — the
+      # failure mode that only shows up on someone else's machine.
+      - name: Check for migration drift
+        run: |
+          pnpm --filter @rebms/db exec prisma migrate diff \
+            --from-migrations ./prisma/migrations \
+            --to-schema-datamodel ./prisma/schema.prisma \
+            --shadow-database-url "$DIRECT_URL" \
+            --exit-code
+
+      - name: Test
+        run: pnpm test
+
+      - name: Integration test
+        run: pnpm test:int
+
+      - name: Build
+        run: pnpm build

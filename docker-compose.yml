@@ -1,0 +1,97 @@
+name: rebms
+
+# Every Node service shares this base. The named volumes shadow the bind mount
+# at each node_modules path, so pnpm's symlinks live in the container's
+# filesystem instead of leaking onto the host (which has no Node at all).
+x-node: &node
+  build:
+    context: .
+    dockerfile: infra/docker/dev.Dockerfile
+  image: rebms-dev:latest
+  working_dir: /workspace
+  env_file:
+    - path: .env
+      required: false
+  volumes:
+    - .:/workspace
+    - workspace_modules:/workspace/node_modules
+    - api_modules:/workspace/apps/api/node_modules
+    - web_modules:/workspace/apps/web/node_modules
+    - shared_modules:/workspace/packages/shared/node_modules
+    - db_modules:/workspace/packages/db/node_modules
+    - pnpm_store:/pnpm
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: rebms
+      POSTGRES_PASSWORD: rebms
+      POSTGRES_DB: rebms
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U rebms -d rebms']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.11
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-dev_master_key_change_me}
+      MEILI_NO_ANALYTICS: 'true'
+    ports:
+      - '7700:7700'
+    volumes:
+      - meilidata:/meili_data
+
+  api:
+    <<: *node
+    command: pnpm --filter @rebms/api dev
+    ports:
+      - '3000:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      meilisearch:
+        condition: service_started
+
+  # Same image and modules as the API, different entrypoint — see ADR-0005.
+  worker:
+    <<: *node
+    command: pnpm --filter @rebms/api dev:worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      meilisearch:
+        condition: service_started
+
+  web:
+    <<: *node
+    command: pnpm --filter @rebms/web dev
+    ports:
+      - '5173:5173'
+    depends_on:
+      - api
+
+  # Not started by `up` — this is where ./dev.sh runs one-off pnpm commands.
+  toolbox:
+    <<: *node
+    profiles: ['tools']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  pnpm_store:
+  meilidata:
+  workspace_modules:
+  api_modules:
+  web_modules:
+  shared_modules:
+  db_modules:

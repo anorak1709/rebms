@@ -1,0 +1,197 @@
+// REBMS — initial schema.
+//
+// Phase 00 deliberately models only what the health check and the audit spine
+// need. The identity and inventory clusters land in week 1 and week 2; do not
+// pre-model commissions here.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Prisma's migration engine needs a direct session. Locally both point at
+  // the same Postgres; on Supabase, url is the :6543 pooler and this is :5432.
+  directUrl = env("DIRECT_URL")
+}
+
+// PostGIS is provisioned by the platform, not by Prisma: the postgis/postgis
+// image installs it at initdb locally, and Supabase enables it from its
+// extension manager. Prisma does not track extensions here on purpose — the
+// local image also installs topology, tiger_geocoder and fuzzystrmatch, which
+// Prisma would otherwise report as permanent schema drift.
+//
+// When properties land in week 2, the geography column is declared as
+//   coordinates Unsupported("geography(Point, 4326)")?
+// with its GiST index added in a hand-written migration.
+
+/// FR-01. Mirrors the Supabase auth identity; supabaseUserId is the only link
+/// into the auth schema. Role-specific fields live in their own profile tables,
+/// never as nullable columns here.
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  supabaseUserId String?  @unique @map("supabase_user_id") @db.Uuid
+  email          String   @unique
+  phone          String?  @unique
+  fullName       String   @map("full_name")
+  role           UserRole
+  isActive       Boolean  @default(true) @map("is_active")
+
+  /// FR-01 requires OTP-based mobile verification. These record when each
+  /// channel was proven, not whether a code was sent.
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(6)
+  phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  auditEntries            AuditLog[]
+  brokerProfile           BrokerProfile?
+  clientProfile           ClientProfile?
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+
+  @@index([role])
+  @@map("users")
+}
+
+/// FR-04. Created only for users whose role is BROKER; the guard layer, not the
+/// database, enforces that pairing.
+///
+/// There is deliberately no OwnerProfile: owners currently carry no fields
+/// beyond the ones on User, and an empty table would be speculative.
+model BrokerProfile {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// RERA registration. Unique because two brokers cannot share one licence.
+  licenceNumber     String    @unique @map("licence_number")
+  /// RERA rules vary by state, so the issuing state is part of the record.
+  licenceState      String    @map("licence_state")
+  licenceVerifiedAt DateTime? @map("licence_verified_at") @db.Timestamptz(6)
+  firmName          String?   @map("firm_name")
+
+  /// Inputs to the FR-05 current-load routing rule.
+  isAcceptingLeads Boolean @default(true) @map("is_accepting_leads")
+  maxActiveLeads   Int     @default(25) @map("max_active_leads")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("broker_profiles")
+}
+
+/// The scope document is explicit that loan handling is out of scope and only a
+/// requirement flag is captured, so that is all this holds.
+model ClientProfile {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  loanRequired Boolean @default(false) @map("loan_required")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("client_profiles")
+}
+
+enum UserRole {
+  OWNER
+  BROKER
+  CLIENT
+  ADMIN
+
+  @@map("user_role")
+}
+
+/// FR-14. Append-only, and enforced as such by the database rather than by
+/// convention: the application connects as `rebms_app`, which holds INSERT on
+/// this table and has had UPDATE and DELETE revoked. See the
+/// `app_role_and_audit_immutability` migration.
+///
+/// Rows are written by the Prisma audit extension, never by hand.
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    String?  @map("actor_id") @db.Uuid
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  action     String
+  before     Json?
+  after      Json?
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@index([entityType, entityId])
+  @@index([occurredAt])
+  @@index([actorId])
+  @@map("audit_log")
+}
+
+/// FR-12. The events the system notifies on. Only ACCOUNT_STATUS_CHANGED is
+/// emitted today; the rest are the event list from the scope document and are
+/// wired as their features land.
+enum NotificationEvent {
+  ACCOUNT_STATUS_CHANGED
+  ENQUIRY_RECEIVED
+  LEAD_ASSIGNED
+  VISIT_SCHEDULED
+  VISIT_REMINDER
+  OFFER_RECEIVED
+  PAYMENT_RECORDED
+
+  @@map("notification_event")
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+
+  @@map("notification_channel")
+}
+
+/// The in-app inbox, and the durable record that a notification was raised.
+/// Outbound delivery per channel is attempted by the worker; a failure there is
+/// logged rather than stored, because the inbox row is the thing users read.
+model Notification {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  event NotificationEvent
+  title String
+  body  String
+  /// Event-specific context: which listing, which visit, which invoice.
+  data  Json?
+
+  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+/// FR-12 requires user-level preference settings.
+///
+/// Absence of a row means the channel default applies, so a new event type does
+/// not require backfilling a row for every user. IN_APP is not stored here at
+/// all: it is always on, because it is the record itself.
+model NotificationPreference {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  event   NotificationEvent
+  channel NotificationChannel
+  enabled Boolean             @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([userId, event, channel])
+  @@map("notification_preferences")
+}

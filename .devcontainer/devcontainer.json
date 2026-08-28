@@ -1,0 +1,58 @@
+{
+  "name": "REBMS",
+
+  // Both files, in order: the root stack, then the overlay that adds the
+  // devcontainer service itself.
+  "dockerComposeFile": ["../docker-compose.yml", "docker-compose.yml"],
+  "service": "devcontainer",
+  "workspaceFolder": "/workspace",
+
+  // api and web are intentionally absent: run them with `./dev.sh up` in a
+  // terminal so their logs stay readable, or start them from inside here.
+  "runServices": ["postgres", "meilisearch"],
+
+  "overrideCommand": false,
+  "remoteUser": "root",
+  "shutdownAction": "stopCompose",
+
+  "forwardPorts": [3000, 5173, 5432, 7700],
+  "portsAttributes": {
+    "3000": { "label": "API" },
+    "5173": { "label": "Web" },
+    "5432": { "label": "Postgres" },
+    "7700": { "label": "Meilisearch" }
+  },
+
+  // Makes a fresh clone work from "Reopen in Container" alone. Cheap when the
+  // volumes are already populated — pnpm reports "Already up to date".
+  "postCreateCommand": "pnpm install && pnpm --filter @rebms/shared run build && pnpm --filter @rebms/db run generate",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "bradlc.vscode-tailwindcss",
+        "Prisma.prisma",
+        "vitest.explorer"
+      ],
+      "settings": {
+        // Use the workspace TypeScript, not the one bundled with VS Code —
+        // otherwise the editor and `pnpm typecheck` can disagree.
+        "typescript.tsdk": "node_modules/typescript/lib",
+        "typescript.enablePromptUseWorkspaceTsdk": true,
+
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "esbenp.prettier-vscode",
+        "editor.codeActionsOnSave": { "source.fixAll.eslint": "explicit" },
+        "eslint.workingDirectories": [{ "mode": "auto" }],
+
+        "search.exclude": {
+          "**/node_modules": true,
+          "**/dist": true,
+          "**/.turbo": true
+        }
+      }
+    }
+  }
+}

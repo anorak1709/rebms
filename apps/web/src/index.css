@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  /* The page must paint its own ground. Left transparent, it borrows whatever
+     the browser puts behind it and dark text lands on a dark surface. */
+  body {
+    background-color: var(--color-white);
+    color: var(--color-slate-900);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    body {
+      background-color: var(--color-slate-950);
+      color: var(--color-slate-100);
+    }
+  }
+}
