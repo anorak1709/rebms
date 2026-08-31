@@ -5,10 +5,23 @@ import { HealthModule } from './health/health.module';
 import { JobsModule } from './jobs/jobs.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { PropertiesModule } from './properties/properties.module';
+import { SearchModule } from './search/search.module';
+import { StorageModule } from './storage/storage.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
-  imports: [PrismaModule, JobsModule, AuthModule, HealthModule, UsersModule, NotificationsModule],
+  imports: [
+    PrismaModule,
+    JobsModule,
+    StorageModule,
+    SearchModule,
+    AuthModule,
+    HealthModule,
+    UsersModule,
+    NotificationsModule,
+    PropertiesModule,
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

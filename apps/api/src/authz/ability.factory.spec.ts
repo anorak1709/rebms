@@ -66,3 +66,48 @@ describe('AbilityFactory', () => {
     expect(ability.can('read', subject('User', { id: OTHER }))).toBe(false);
   });
 });
+
+describe('AbilityFactory — properties', () => {
+  const factory = new AbilityFactory();
+
+  it('lets an owner read and update their own listing only', () => {
+    const ability = factory.createFor({ ...baseUser, role: 'OWNER' });
+    expect(ability.can('read', subject('Property', { ownerId: SELF }))).toBe(true);
+    expect(ability.can('update', subject('Property', { ownerId: SELF }))).toBe(true);
+    expect(ability.can('read', subject('Property', { ownerId: OTHER }))).toBe(false);
+  });
+
+  it('lets an owner create a listing', () => {
+    expect(factory.createFor({ ...baseUser, role: 'OWNER' }).can('create', 'Property')).toBe(true);
+    expect(factory.createFor({ ...baseUser, role: 'CLIENT' }).can('create', 'Property')).toBe(
+      false,
+    );
+  });
+
+  it('shows a client only listings that are on the market', () => {
+    const ability = factory.createFor({ ...baseUser, role: 'CLIENT' });
+    expect(ability.can('read', subject('Property', { status: 'AVAILABLE' }))).toBe(true);
+    expect(ability.can('read', subject('Property', { status: 'UNDER_NEGOTIATION' }))).toBe(true);
+    for (const status of ['DRAFT', 'PENDING_VERIFICATION', 'REJECTED', 'SOLD', 'WITHDRAWN']) {
+      expect(ability.can('read', subject('Property', { status }))).toBe(false);
+    }
+  });
+
+  it('never lets a client update a listing', () => {
+    const ability = factory.createFor({ ...baseUser, role: 'CLIENT' });
+    expect(ability.can('update', subject('Property', { status: 'AVAILABLE' }))).toBe(false);
+  });
+
+  it('lets a broker read public listings even without a mandate', () => {
+    const ability = factory.createFor({ ...baseUser, role: 'BROKER', brokerProfileId: null });
+    expect(ability.can('read', subject('Property', { status: 'AVAILABLE' }))).toBe(true);
+    expect(ability.can('read', subject('Property', { status: 'DRAFT' }))).toBe(false);
+  });
+
+  it('lets an admin manage any listing', () => {
+    const ability = factory.createFor({ ...baseUser, role: 'ADMIN' });
+    expect(ability.can('update', subject('Property', { ownerId: OTHER, status: 'DRAFT' }))).toBe(
+      true,
+    );
+  });
+});

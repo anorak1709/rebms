@@ -39,27 +39,28 @@ case "${1:-help}" in
     ;;
 
   seed)      ensure_env; $TOOLBOX pnpm --filter @rebms/db run seed ;;
+  reindex)   ensure_env; $TOOLBOX pnpm --filter @rebms/api run reindex ;;
+  seed:bulk) ensure_env; shift; $TOOLBOX pnpm --filter @rebms/db run seed:bulk "$@" ;;
+
+  bench)
+    shift
+    docker run --rm -i --network rebms_default \
+      -e BASE_URL="${BASE_URL:-http://api:3000}" -e VUS="${VUS:-50}" -e DURATION="${DURATION:-30s}" \
+      grafana/k6:latest run - < infra/k6/search.js
+    ;;
   studio)    ensure_env; $C run --rm --service-ports toolbox pnpm --filter @rebms/db run studio ;;
   psql)      $C exec postgres psql -U rebms -d rebms ;;
 
   test)      $TOOLBOX pnpm test ;;
   lint)      $TOOLBOX pnpm lint ;;
   typecheck) $TOOLBOX pnpm typecheck ;;
-  build)
-    # `nest build` sets deleteOutDir, so a full build wipes apps/api/dist while
-    # `nest start --watch` is serving from it — the dev server dies and does not
-    # come back on its own.
-    if $C ps --services --filter status=running 2>/dev/null | grep -qxE 'api|worker'; then
-      echo "The api dev server is running and shares apps/api/dist with this build."
-      echo "Stop it first (./dev.sh down), or run ./dev.sh restart afterwards."
-      printf 'Continue anyway? [y/N] '
-      read -r reply
-      [ "$reply" = "y" ] || [ "$reply" = "Y" ] || exit 1
-    fi
-    $TOOLBOX pnpm build
-    ;;
+  # Safe to run while the dev servers are up: nest-cli has deleteOutDir off, so
+  # a build overwrites dist rather than removing it. See apps/api/README.md.
+  build)     $TOOLBOX pnpm build ;;
 
-  restart)   $C restart api worker web ;;
+  # --force-recreate, not `restart`: a restarted container keeps the environment
+  # it was created with, so edits to .env are silently ignored.
+  restart)   $C up -d --force-recreate api worker web ;;
   format)    $TOOLBOX pnpm format ;;
 
   pnpm)      shift; $TOOLBOX pnpm "$@" ;;
@@ -75,14 +76,17 @@ REBMS — development commands (all run in Docker)
   ./dev.sh reset       stop and delete all data volumes
 
   ./dev.sh migrate     prisma migrate dev   (e.g. ./dev.sh migrate --name add_properties)
-  ./dev.sh seed        load the demo users
+  ./dev.sh seed        load the demo users, localities and broker profile
+  ./dev.sh reindex     rebuild the Meilisearch index from Postgres
+  ./dev.sh seed:bulk [n]  generate n listings (default 100000) for benchmarking
+  ./dev.sh bench       k6 load test against the search NFR (VUS=, DURATION= to override)
   ./dev.sh studio      open Prisma Studio on :5555
   ./dev.sh psql        psql shell on the dev database
 
   ./dev.sh test        run the test suites
   ./dev.sh lint        eslint
   ./dev.sh typecheck   tsc --noEmit across the workspace
-  ./dev.sh build       build every package (stop the dev server first)
+  ./dev.sh build       build every package
   ./dev.sh restart     restart the api and web containers
 
   ./dev.sh pnpm <...>  run an arbitrary pnpm command in the workspace

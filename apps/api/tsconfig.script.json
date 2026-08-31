@@ -1,0 +1,14 @@
+{
+  // Operational scripts (reindex, and whatever joins it) compile to their own
+  // output directory.
+  //
+  // `nest build` sets deleteOutDir, so building a script into ./dist wipes the
+  // running dev server's output out from under it — the process dies with
+  // MODULE_NOT_FOUND and does not recover. And tsx is not an option here:
+  // esbuild does not emit decorator metadata, which NestJS dependency
+  // injection requires.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist-scripts"
+  }
+}

@@ -2,7 +2,7 @@ import type { AuthUser } from '@rebms/shared';
 import type { ReactNode } from 'react';
 import { RoleBadge } from './ui';
 
-export type View = 'dashboard' | 'users' | 'status';
+export type View = 'dashboard' | 'listings' | 'verification' | 'users' | 'status';
 
 export function AppShell({
   user,
@@ -21,7 +21,13 @@ export function AppShell({
   // offering a link that would 403.
   const tabs: { id: View; label: string }[] = [
     { id: 'dashboard', label: 'Dashboard' },
-    ...(user.role === 'ADMIN' ? [{ id: 'users' as const, label: 'Users' }] : []),
+    { id: 'listings', label: user.role === 'OWNER' ? 'My listings' : 'Listings' },
+    ...(user.role === 'ADMIN'
+      ? [
+          { id: 'verification' as const, label: 'Verification' },
+          { id: 'users' as const, label: 'Users' },
+        ]
+      : []),
     { id: 'status', label: 'Status' },
   ];
 

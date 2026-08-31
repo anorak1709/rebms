@@ -1,0 +1,13 @@
+-- PostGIS, declared by the schema rather than assumed from the environment.
+--
+-- The postgis/postgis image installs the extension into the default database
+-- only. Prisma's `migrate dev` replays every migration into a freshly created
+-- shadow database, which does not inherit it — so without this, any migration
+-- referencing a geography column fails with `type "geography" does not exist`,
+-- on every developer machine.
+--
+-- Deliberately a plain SQL migration rather than Prisma's `postgresqlExtensions`
+-- preview feature: that feature also tracks postgis_topology, tiger_geocoder and
+-- fuzzystrmatch, which the image installs and which would then be reported as
+-- permanent schema drift.
+CREATE EXTENSION IF NOT EXISTS postgis;

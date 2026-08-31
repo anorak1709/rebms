@@ -70,7 +70,28 @@ async function main() {
     create: { userId: client.id, loanRequired: true },
   });
 
-  console.log(`Seeded ${users.length} users, 1 broker profile, 1 client profile.`);
+  // Master data for FR-02: a listing must reference a known locality rather
+  // than a free-text city, so search facets stay clean.
+  const localities = [
+    { name: 'Kothrud', city: 'Pune', state: 'MH' },
+    { name: 'Baner', city: 'Pune', state: 'MH' },
+    { name: 'Viman Nagar', city: 'Pune', state: 'MH' },
+    { name: 'Andheri West', city: 'Mumbai', state: 'MH' },
+    { name: 'Powai', city: 'Mumbai', state: 'MH' },
+    { name: 'Indiranagar', city: 'Bengaluru', state: 'KA' },
+    { name: 'Whitefield', city: 'Bengaluru', state: 'KA' },
+  ];
+  for (const locality of localities) {
+    await prisma.locality.upsert({
+      where: { city_name: { city: locality.city, name: locality.name } },
+      update: {},
+      create: locality,
+    });
+  }
+
+  console.log(
+    `Seeded ${users.length} users, 1 broker profile, 1 client profile, ${localities.length} localities.`,
+  );
 }
 
 main()

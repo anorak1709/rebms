@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { AuthProvider, useAuth } from './auth/useAuth';
 import { AppShell, type View } from './components/AppShell';
 import { DashboardPage } from './pages/DashboardPage';
+import { ListingsPage } from './pages/ListingsPage';
 import { LoginPage } from './pages/LoginPage';
 import { StatusPage } from './pages/StatusPage';
 import { UsersPage } from './pages/UsersPage';
+import { VerificationPage } from './pages/VerificationPage';
 
 function Routes() {
   const { state, signOut } = useAuth();
@@ -22,12 +24,15 @@ function Routes() {
     return <LoginPage />;
   }
 
-  // A non-admin could only reach the users view by role changing under them.
-  const active = view === 'users' && state.user.role !== 'ADMIN' ? 'dashboard' : view;
+  // A non-admin could only reach an admin view by their role changing under them.
+  const adminOnly: View[] = ['users', 'verification'];
+  const active = adminOnly.includes(view) && state.user.role !== 'ADMIN' ? 'dashboard' : view;
 
   return (
     <AppShell user={state.user} view={active} onNavigate={setView} onSignOut={signOut}>
       {active === 'dashboard' && <DashboardPage />}
+      {active === 'listings' && <ListingsPage user={state.user} />}
+      {active === 'verification' && <VerificationPage user={state.user} />}
       {active === 'users' && <UsersPage />}
       {active === 'status' && <StatusPage />}
     </AppShell>

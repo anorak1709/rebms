@@ -1,10 +1,13 @@
 import { AbilityBuilder, type MongoAbility } from '@casl/ability';
 import { createPrismaAbility, type PrismaQuery, type Subjects } from '@casl/prisma';
 import { Injectable } from '@nestjs/common';
-import type { AuditLog, BrokerProfile, ClientProfile, User } from '@rebms/db';
+import type { AuditLog, BrokerProfile, ClientProfile, Property, User } from '@rebms/db';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 
 export type Action = 'manage' | 'create' | 'read' | 'update' | 'delete';
+
+/** Kept in step with isPubliclySearchable in domain/property-status. */
+export const PUBLIC_PROPERTY_STATUSES = ['AVAILABLE', 'UNDER_NEGOTIATION'] as const;
 
 /**
  * Subjects are the Prisma models themselves. Going through @casl/prisma rather
@@ -20,6 +23,7 @@ export type AppSubjects =
       BrokerProfile: BrokerProfile;
       ClientProfile: ClientProfile;
       AuditLog: AuditLog;
+      Property: Property;
     }>;
 
 export type AppAbility = MongoAbility<[Action, AppSubjects], PrismaQuery>;
@@ -55,6 +59,26 @@ export class AbilityFactory {
 
       if (user.role === 'CLIENT') {
         can(['read', 'update'], 'ClientProfile', { userId: user.id });
+      }
+
+      // FR-02 / FR-03 visibility.
+      //
+      // These conditions are Prisma where-clauses, so `accessibleBy` turns them
+      // into the WHERE of a real query. Broker and client listings are filtered
+      // in the database rather than fetched and discarded — which is both faster
+      // and the only version that stays correct under pagination.
+      if (user.role === 'OWNER') {
+        can('create', 'Property');
+        can(['read', 'update'], 'Property', { ownerId: user.id });
+      }
+
+      // A broker sees anything on the market. Their *mandated* listings —
+      // including ones not yet public — are added separately in
+      // PropertiesService: @casl/prisma conditions cover a model's scalar
+      // fields, not its relations, so `mandates: { some: ... }` cannot be
+      // expressed here. Splitting it is clearer than casting past the types.
+      if (user.role === 'BROKER' || user.role === 'CLIENT') {
+        can('read', 'Property', { status: { in: [...PUBLIC_PROPERTY_STATUSES] } });
       }
     }
 

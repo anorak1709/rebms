@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const NotificationEvent = z.enum([
   'ACCOUNT_STATUS_CHANGED',
+  'PROPERTY_STATUS_CHANGED',
   'ENQUIRY_RECEIVED',
   'LEAD_ASSIGNED',
   'VISIT_SCHEDULED',

@@ -15,6 +15,11 @@ env:
   DATABASE_URL: postgresql://rebms_app:rebms_app@localhost:5432/rebms?schema=public
   DIRECT_URL: postgresql://rebms:rebms@localhost:5432/rebms?schema=public
   MEILI_HOST: http://localhost:7700
+  # Only format-validated at import time; no bucket is contacted in CI.
+  S3_ENDPOINT: http://localhost:9000
+  S3_BUCKET: rebms-ci
+  S3_ACCESS_KEY_ID: ci
+  S3_SECRET_ACCESS_KEY: ci-secret
   MEILI_MASTER_KEY: ci_master_key
 
 jobs:

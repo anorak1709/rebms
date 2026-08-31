@@ -51,6 +51,10 @@ model User {
   clientProfile           ClientProfile?
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
+  ownedProperties         Property[]               @relation("PropertyOwner")
+  verifiedProperties      Property[]               @relation("PropertyVerifier")
+  uploadedDocuments       PropertyDocument[]
+  propertyStatusChanges   PropertyStatusHistory[]
 
   @@index([role])
   @@map("users")
@@ -79,6 +83,8 @@ model BrokerProfile {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  mandates PropertyMandate[]
 
   @@map("broker_profiles")
 }
@@ -135,6 +141,7 @@ model AuditLog {
 /// wired as their features land.
 enum NotificationEvent {
   ACCOUNT_STATUS_CHANGED
+  PROPERTY_STATUS_CHANGED
   ENQUIRY_RECEIVED
   LEAD_ASSIGNED
   VISIT_SCHEDULED
@@ -194,4 +201,240 @@ model NotificationPreference {
 
   @@unique([userId, event, channel])
   @@map("notification_preferences")
+}
+
+// ---------------------------------------------------------------------------
+// FR-02 / FR-03 — property inventory
+// ---------------------------------------------------------------------------
+
+/// Master data (FR: administration maintains localities). Search facets are
+/// built from this, so free-text city names are deliberately not allowed on
+/// Property itself.
+model Locality {
+  id    String @id @default(uuid()) @db.Uuid
+  name  String
+  city  String
+  state String
+
+  properties Property[]
+
+  @@unique([city, name])
+  @@index([state, city])
+  @@map("localities")
+}
+
+enum ListingType {
+  SALE
+  RENT
+
+  @@map("listing_type")
+}
+
+enum PropertyType {
+  APARTMENT
+  VILLA
+  INDEPENDENT_HOUSE
+  PLOT
+  OFFICE
+  SHOP
+
+  @@map("property_type")
+}
+
+enum Furnishing {
+  UNFURNISHED
+  SEMI_FURNISHED
+  FULLY_FURNISHED
+
+  @@map("furnishing")
+}
+
+enum PossessionStatus {
+  READY_TO_MOVE
+  UNDER_CONSTRUCTION
+
+  @@map("possession_status")
+}
+
+enum PropertyStatus {
+  DRAFT
+  PENDING_VERIFICATION
+  REJECTED
+  AVAILABLE
+  UNDER_NEGOTIATION
+  BOOKED
+  SOLD
+  RENTED
+  WITHDRAWN
+
+  @@map("property_status")
+}
+
+enum MandateType {
+  EXCLUSIVE
+  NON_EXCLUSIVE
+
+  @@map("mandate_type")
+}
+
+model Property {
+  id      String @id @default(uuid()) @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+  owner   User   @relation("PropertyOwner", fields: [ownerId], references: [id])
+
+  title       String
+  description String?
+
+  listingType      ListingType      @map("listing_type")
+  propertyType     PropertyType     @map("property_type")
+  bhk              Int?
+  carpetAreaSqft   Int?             @map("carpet_area_sqft")
+  builtUpAreaSqft  Int?             @map("built_up_area_sqft")
+  furnishing       Furnishing       @default(UNFURNISHED)
+  possessionStatus PossessionStatus @default(READY_TO_MOVE) @map("possession_status")
+
+  /// Sale price, or monthly rent when listingType is RENT.
+  expectedPrice   Decimal  @map("expected_price") @db.Decimal(14, 2)
+  securityDeposit Decimal? @map("security_deposit") @db.Decimal(14, 2)
+  priceNegotiable Boolean  @default(true) @map("price_negotiable")
+
+  localityId  String   @map("locality_id") @db.Uuid
+  locality    Locality @relation(fields: [localityId], references: [id])
+  addressLine String   @map("address_line")
+  pincode     String
+
+  /// Prisma cannot read or write a PostGIS column, so latitude and longitude
+  /// are the writable source of truth and `coordinates` is derived from them by
+  /// a trigger (see the properties_geo migration). Spatial queries use the GiST
+  /// index on `coordinates` through $queryRaw.
+  latitude    Decimal?                                  @db.Decimal(9, 6)
+  longitude   Decimal?                                  @db.Decimal(9, 6)
+  coordinates Unsupported("geography(Point, 4326)")?
+
+  /// RERA rules vary by state, so both the number and its issuing state are
+  /// recorded rather than assuming a single national format.
+  reraNumber String? @map("rera_number")
+  reraState  String? @map("rera_state")
+
+  status      PropertyStatus @default(DRAFT)
+  mandateType MandateType    @default(NON_EXCLUSIVE) @map("mandate_type")
+
+  /// FR-03 verification outcome.
+  verifiedAt        DateTime? @map("verified_at") @db.Timestamptz(6)
+  verifiedById      String?   @map("verified_by_id") @db.Uuid
+  verifiedBy        User?     @relation("PropertyVerifier", fields: [verifiedById], references: [id])
+  rejectionRemarks  String?   @map("rejection_remarks")
+
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  /// Drives the rule that a listing idle for 90 days is re-flagged for
+  /// verification. Touched by the domain events, not by every read.
+  lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  images        PropertyImage[]
+  documents     PropertyDocument[]
+  statusHistory PropertyStatusHistory[]
+  mandates      PropertyMandate[]
+
+  /// Only verified listings are publicly searchable, so status leads the index.
+  @@index([status, localityId])
+  @@index([ownerId])
+  @@index([listingType, propertyType])
+  @@index([lastActivityAt])
+  @@map("properties")
+}
+
+model PropertyImage {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  /// Object key in the bucket. The bucket itself is never part of the key, so
+  /// the same record survives a bucket rename or a provider migration.
+  storageKey String  @map("storage_key")
+  caption    String?
+  sortOrder  Int     @default(0) @map("sort_order")
+  isPrimary  Boolean @default(false) @map("is_primary")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([propertyId, sortOrder])
+  @@map("property_images")
+}
+
+enum PropertyDocumentType {
+  OWNERSHIP_PROOF
+  RERA_CERTIFICATE
+  TAX_RECEIPT
+  OTHER
+
+  @@map("property_document_type")
+}
+
+/// FR-03: the admin reviews the ownership document. Documents are never public;
+/// they are served only through short-lived signed URLs to the owner, the
+/// assigned broker and administrators.
+model PropertyDocument {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  type         PropertyDocumentType
+  storageKey   String               @map("storage_key")
+  originalName String               @map("original_name")
+  mimeType     String               @map("mime_type")
+  sizeBytes    Int                  @map("size_bytes")
+
+  uploadedById String @map("uploaded_by_id") @db.Uuid
+  uploadedBy   User   @relation(fields: [uploadedById], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([propertyId, type])
+  @@map("property_documents")
+}
+
+/// Every transition, with who and why. Distinct from audit_log: this is domain
+/// history the product shows to users, not the tamper-evident record.
+model PropertyStatusHistory {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  fromStatus PropertyStatus? @map("from_status")
+  toStatus   PropertyStatus  @map("to_status")
+  remarks    String?
+
+  changedById String? @map("changed_by_id") @db.Uuid
+  changedBy   User?   @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@index([propertyId, occurredAt])
+  @@map("property_status_history")
+}
+
+/// Which brokers may represent this property.
+///
+/// `isExclusive` is copied from the property at grant time so the constraint can
+/// live in the database: a partial unique index permits at most one live
+/// exclusive mandate per property. See the properties_geo migration.
+model PropertyMandate {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Cascade)
+
+  isExclusive Boolean   @map("is_exclusive")
+  grantedAt   DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  @@unique([propertyId, brokerProfileId, grantedAt])
+  @@index([brokerProfileId, revokedAt])
+  @@map("property_mandates")
 }

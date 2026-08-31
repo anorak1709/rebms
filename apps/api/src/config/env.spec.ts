@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { EnvSchema, withoutEmptyValues } from './env.schema';
 
+/** The minimum set of variables the API refuses to boot without. */
 const valid = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
   MEILI_HOST: 'http://localhost:7700',
   MEILI_MASTER_KEY: 'key',
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_BUCKET: 'rebms-test',
+  S3_ACCESS_KEY_ID: 'key-id',
+  S3_SECRET_ACCESS_KEY: 'secret',
 };
 
 describe('EnvSchema', () => {
@@ -67,6 +72,25 @@ describe('EnvSchema', () => {
     expect(EnvSchema.safeParse(cleaned).success).toBe(true);
     // Without the cleaning step this is exactly the failure it prevents.
     expect(EnvSchema.safeParse({ ...valid, SUPABASE_JWKS_URL: '' }).success).toBe(false);
+  });
+
+  it('refuses bucket auto-creation in production', () => {
+    const result = EnvSchema.safeParse({
+      ...valid,
+      NODE_ENV: 'production',
+      AUTH_MODE: 'supabase',
+      SUPABASE_JWKS_URL: 'https://x.supabase.co/auth/v1/.well-known/jwks.json',
+      S3_AUTO_CREATE_BUCKET: 'true',
+    });
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues)).toContain('S3_AUTO_CREATE_BUCKET');
+  });
+
+  it('requires a Resend key when the email provider is resend', () => {
+    expect(EnvSchema.safeParse({ ...valid, EMAIL_PROVIDER: 'resend' }).success).toBe(false);
+    expect(
+      EnvSchema.safeParse({ ...valid, EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're_x' }).success,
+    ).toBe(true);
   });
 
   it('refuses local auth mode in production', () => {

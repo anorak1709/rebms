@@ -24,7 +24,8 @@
     "lint": "eslint src",
     "test": "echo \"no tests yet\" && exit 0",
     "test:int": "echo \"no integration tests\" && exit 0",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "seed:bulk": "tsx prisma/seed-bulk.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0"

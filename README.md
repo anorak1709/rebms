@@ -5,9 +5,11 @@ so that every enquiry, site visit and negotiation is traceable to a specific
 broker. That evidence chain is the point: commission disputes exist because
 nobody can prove who introduced whom.
 
-> **Status: week 1 complete.** Identity, role-based access control, the audit
-> spine and event-driven notifications are in place, with a sign-in screen and an
-> admin console on the web app. See [the roadmap](#roadmap).
+> **Status: week 3 — search API complete and benchmarked.** Faceted search over
+> 100,002 listings answers in **39 ms at p95**, against a 2-second requirement,
+> with a Postgres fallback when the index is down. Numbers and conditions in
+> [docs/benchmarks.md](docs/benchmarks.md). The search UI is next.
+> See [the roadmap](#roadmap).
 
 ## Quick start
 
@@ -48,15 +50,15 @@ React 19 PWA  ──REST──▶  NestJS API  ──▶  Supabase Postgres   (s
                         Supabase Storage · Resend · Web Push
 ```
 
-| Layer | Choice                                                     |
-| ----- | ---------------------------------------------------------- |
-| Repo  | pnpm workspaces + Turborepo                                |
-| API   | NestJS 11 on Fastify, Prisma 6, CASL                       |
-| Web   | React 19, Vite, Tailwind v4, shadcn/ui, MapLibre           |
-| Data  | Supabase Postgres + PostGIS, Meilisearch, Supabase Storage |
-| Auth  | Supabase Auth, verified in the API via JWKS                |
-| Jobs  | pg-boss on the same Postgres                               |
-| Tests | Vitest, Testcontainers, Playwright, k6                     |
+| Layer | Choice                                                                          |
+| ----- | ------------------------------------------------------------------------------- |
+| Repo  | pnpm workspaces + Turborepo                                                     |
+| API   | NestJS 11 on Fastify, Prisma 6, CASL                                            |
+| Web   | React 19, Vite, Tailwind v4, shadcn/ui, MapLibre                                |
+| Data  | Supabase Postgres + PostGIS, Meilisearch, S3-compatible storage (MinIO locally) |
+| Auth  | Supabase Auth, verified in the API via JWKS                                     |
+| Jobs  | pg-boss on the same Postgres                                                    |
+| Tests | Vitest, Testcontainers, Playwright, k6                                          |
 
 Every one of those is written up with its trade-offs in
 [`docs/adr/`](docs/adr/README.md).
@@ -88,6 +90,8 @@ Stated up front rather than discovered later.
   failure is logged and the job completes, because retrying it would duplicate
   the recipient's in-app entry. Independent retry needs a delivery-attempt table;
   that is a deliberate omission, not an oversight.
+- **Property images are modelled but have no upload route.** Documents do;
+  images reuse the same storage seam and land with the search UI.
 - **The web client keeps its token in `localStorage`.** Readable by any script on
   the origin, and therefore the wrong place for a production token. It is
   acceptable only because the token comes from the local dev issuer; the Supabase
@@ -97,23 +101,70 @@ Stated up front rather than discovered later.
 - **No server-side rendering,** so public listing pages will not rank. See
   [ADR-0002](docs/adr/0002-api-and-spa.md).
 - **Load-test numbers are measured locally.** The 100,000-listing benchmark runs
-  against Docker Compose, because Supabase's free tier caps at 500 MB. The
-  public demo carries a smaller dataset. Both figures and their conditions will
-  be published here rather than claimed.
+  against Docker Compose on one laptop — API, database, index and load generator
+  all on the same machine — because Supabase's free tier caps at 500 MB. The
+  figures and their conditions are published in
+  [docs/benchmarks.md](docs/benchmarks.md) rather than claimed. At 500 concurrent
+  users, 0.14% of requests exceeded 2 seconds; that tail is recorded there too.
+- **There is no search UI yet.** The search API is complete, benchmarked and
+  public; the web app still reaches listings through the owner and admin views.
+- **No map view.** Radius search works over the API (`lat`, `lng`,
+  `radiusMetres`), backed by the GiST index, but nothing renders it yet.
+
+### Property lifecycle
+
+A listing is created as a `DRAFT`, gains an ownership document, and is submitted
+for verification. Only an administrator moves it to `AVAILABLE`, and only then is
+it searchable by clients. Every move goes through one state machine
+([`domain/property-status.ts`](apps/api/src/domain/property-status.ts)) and
+leaves a history row.
+
+```
+DRAFT ─▶ PENDING_VERIFICATION ─▶ AVAILABLE ─▶ UNDER_NEGOTIATION ─▶ BOOKED ─▶ SOLD / RENTED
+             │        ▲                                              │
+             ▼        │                                              │
+          REJECTED ───┘                    WITHDRAWN ◀───────────────┘
+```
+
+Supporting documents are uploaded straight to object storage through a
+short-lived presigned URL; the API verifies size and type against the bucket
+rather than trusting the request. **Document access is a separate rule from
+listing access** — a verified listing is public; the ownership deed behind it,
+and the administrator's rejection remarks, are not. See
+[ADR-0008](docs/adr/0008-document-storage.md).
+
+### Search
+
+Meilisearch is a derived index, not a second source of truth: it is rebuilt from
+Postgres with `./dev.sh reindex`, kept current by a queue job on every listing
+change, and only ever holds public inventory. If it is unreachable, search falls
+back to Postgres, readiness reports `degraded` rather than `error`, and the
+response says which engine answered.
+
+```bash
+curl 'localhost:3000/api/search/properties?city=Pune&bhk=3&maxPrice=9000000&sort=price_asc'
+```
+
+The endpoint is deliberately public — it can only return listings that already
+passed verification, which is why nothing else may ever enter the index.
+
+Measured over 100,002 listings: **p95 39 ms at 50 concurrent users, 334 ms at
+500**, against a 2-second requirement. See
+[docs/benchmarks.md](docs/benchmarks.md).
 
 ## Roadmap
 
-| Phase | Week | Scope                                           | Requirements               |
-| ----- | ---- | ----------------------------------------------- | -------------------------- |
-| 00    | —    | Monorepo, local stack, CI, ADRs                 | groundwork — done          |
-| 01    | 1    | Identity, RBAC, audit spine, notifications      | FR-01, FR-12, FR-14 — done |
-| 02    | 2    | Property lifecycle and admin verification       | FR-02, FR-03               |
-| 03    | 3    | Search, facets, map, 100k seed, first benchmark | FR-06                      |
-| 04    | 4    | Brokers, clients, lead routing                  | FR-04, FR-05               |
-| 05    | 5    | Matching engine and site visits                 | FR-07, FR-08               |
-| 06    | 6    | Offers, deals, agreement PDFs                   | FR-09, FR-10               |
-| 07    | 7    | Commission, invoicing, reporting                | FR-11, FR-13               |
-| 08    | 8    | PWA, i18n, security pass, observability, proof  | FR-12, NFRs                |
+| Phase | Week | Scope                                          | Requirements               |
+| ----- | ---- | ---------------------------------------------- | -------------------------- |
+| 00    | —    | Monorepo, local stack, CI, ADRs                | groundwork — done          |
+| 01    | 1    | Identity, RBAC, audit spine, notifications     | FR-01, FR-12, FR-14 — done |
+| 02    | 2    | Property lifecycle and admin verification      | FR-02, FR-03 — done        |
+| 03    | 3    | Search, facets, 100k seed, benchmark           | FR-06 — API done           |
+| 04    | 4    | Brokers, clients, lead routing                 | FR-04, FR-05               |
+| 05    | 5    | Matching engine and site visits                | FR-07, FR-08               |
+| 06    | 6    | Offers, deals, agreement PDFs                  | FR-09, FR-10               |
+| 07    | 7    | Commission, invoicing, reporting               | FR-11, FR-13               |
+| 08    | 8    | PWA, i18n, security pass, observability, proof | FR-12, NFRs                |
 
 ## Demo accounts and signing in
 

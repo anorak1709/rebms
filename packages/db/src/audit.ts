@@ -8,7 +8,14 @@ import { requestContext } from './request-context';
  * and high-churn derived tables would drown the signal that FR-14 exists to
  * preserve — the evidence chain behind a commission dispute.
  */
-export const AUDITED_MODELS = new Set(['User', 'BrokerProfile', 'ClientProfile']);
+export const AUDITED_MODELS = new Set([
+  'User',
+  'BrokerProfile',
+  'ClientProfile',
+  'Property',
+  'PropertyDocument',
+  'PropertyMandate',
+]);
 
 export type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE';
 

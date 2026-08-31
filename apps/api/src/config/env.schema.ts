@@ -48,6 +48,30 @@ export const EnvSchema = z
     /** Only "console" is implemented; a live gateway needs DLT registration. */
     SMS_PROVIDER: z.enum(['console', 'msg91']).default('console'),
 
+    // --- Object storage (FR-02 images, FR-03 documents) -------------------
+    /** MinIO locally; Cloudflare R2 or Supabase Storage in production. */
+    S3_ENDPOINT: z.string().url(),
+    /**
+     * The endpoint presigned URLs are signed for, when it differs from the one
+     * the API itself talks to. The host is part of the signature, so a URL
+     * signed for an internal hostname cannot be used by a browser.
+     *
+     * Locally: the API reaches MinIO at http://minio:9000 inside the compose
+     * network, while the browser needs http://localhost:9000. In production
+     * both are the same and this is left unset.
+     */
+    S3_PUBLIC_ENDPOINT: z.string().url().optional(),
+    S3_REGION: z.string().default('auto'),
+    S3_BUCKET: z.string().min(1),
+    S3_ACCESS_KEY_ID: z.string().min(1),
+    S3_SECRET_ACCESS_KEY: z.string().min(1),
+    /** MinIO needs path-style addressing; R2 and S3 use virtual-host style. */
+    S3_FORCE_PATH_STYLE: booleanFlag,
+    /** Never long: a leaked link to an ownership document should expire fast. */
+    S3_URL_TTL_SECONDS: z.coerce.number().int().positive().max(3600).default(300),
+    /** Development convenience only; refused in production below. */
+    S3_AUTO_CREATE_BUCKET: booleanFlag,
+
     /** pg-boss keeps its queue tables here; created by migration, not by pg-boss. */
     QUEUE_SCHEMA: z.string().default('pgboss'),
     /**
@@ -83,6 +107,14 @@ export const EnvSchema = z
         code: z.ZodIssueCode.custom,
         path: ['RESEND_API_KEY'],
         message: 'is required when EMAIL_PROVIDER is "resend"',
+      });
+    }
+
+    if (env.NODE_ENV === 'production' && env.S3_AUTO_CREATE_BUCKET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['S3_AUTO_CREATE_BUCKET'],
+        message: 'must be false in production; provision the bucket deliberately',
       });
     }
 

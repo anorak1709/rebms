@@ -32,6 +32,8 @@ services:
       - '5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Runs only on first initialisation of an empty data volume.
+      - ./infra/docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U rebms -d rebms']
       interval: 5s
@@ -49,6 +51,25 @@ services:
     volumes:
       - meilidata:/meili_data
 
+  # S3-compatible object storage. Production points the same client at
+  # Cloudflare R2 or Supabase Storage — one code path, not a dev-only fake.
+  minio:
+    image: minio/minio:RELEASE.2024-10-13T13-34-11Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: rebms
+      MINIO_ROOT_PASSWORD: rebms_secret
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   api:
     <<: *node
     command: pnpm --filter @rebms/api dev
@@ -59,6 +80,8 @@ services:
         condition: service_healthy
       meilisearch:
         condition: service_started
+      minio:
+        condition: service_healthy
 
   # Same image and modules as the API, different entrypoint — see ADR-0005.
   worker:
@@ -88,6 +111,7 @@ services:
 
 volumes:
   pgdata:
+  miniodata:
   pnpm_store:
   meilidata:
   workspace_modules:
