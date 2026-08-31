@@ -5,10 +5,10 @@ so that every enquiry, site visit and negotiation is traceable to a specific
 broker. That evidence chain is the point: commission disputes exist because
 nobody can prove who introduced whom.
 
-> **Status: week 3 — search API complete and benchmarked.** Faceted search over
-> 100,002 listings answers in **39 ms at p95**, against a 2-second requirement,
-> with a Postgres fallback when the index is down. Numbers and conditions in
-> [docs/benchmarks.md](docs/benchmarks.md). The search UI is next.
+> **Status: week 3 complete.** Faceted search over 100,002 listings answers in
+> **39 ms at p95** against a 2-second requirement, with a Postgres fallback when
+> the index is down — and a search UI with live facet counts and a map.
+> Numbers and conditions in [docs/benchmarks.md](docs/benchmarks.md).
 > See [the roadmap](#roadmap).
 
 ## Quick start
@@ -106,10 +106,13 @@ Stated up front rather than discovered later.
   figures and their conditions are published in
   [docs/benchmarks.md](docs/benchmarks.md) rather than claimed. At 500 concurrent
   users, 0.14% of requests exceeded 2 seconds; that tail is recorded there too.
-- **There is no search UI yet.** The search API is complete, benchmarked and
-  public; the web app still reaches listings through the owner and admin views.
-- **No map view.** Radius search works over the API (`lat`, `lng`,
-  `radiusMetres`), backed by the GiST index, but nothing renders it yet.
+- **The map uses raster OpenStreetMap tiles with no API key.** Fine for a demo,
+  but OSM's tile usage policy is not a production CDN; a real deployment wants
+  MapTiler or Mapbox, which is a change to one style object.
+- **The map does not cluster markers.** It plots one pin per result on the
+  current page (at most 60), which is legible; plotting thousands would not be.
+- **Search results do not link through to the listing detail yet.** Selecting a
+  result highlights its pin; opening it still goes through the Listings tab.
 
 ### Property lifecycle
 
@@ -148,6 +151,11 @@ curl 'localhost:3000/api/search/properties?city=Pune&bhk=3&maxPrice=9000000&sort
 The endpoint is deliberately public — it can only return listings that already
 passed verification, which is why nothing else may ever enter the index.
 
+The Search tab pairs it with facet counts that come from the engine rather than
+a hard-coded list — so a filter value with no matches is never offered — and a
+MapLibre map that follows the results and supports "search this area" radius
+queries against the GiST index.
+
 Measured over 100,002 listings: **p95 39 ms at 50 concurrent users, 334 ms at
 500**, against a 2-second requirement. See
 [docs/benchmarks.md](docs/benchmarks.md).
@@ -159,7 +167,7 @@ Measured over 100,002 listings: **p95 39 ms at 50 concurrent users, 334 ms at
 | 00    | —    | Monorepo, local stack, CI, ADRs                | groundwork — done          |
 | 01    | 1    | Identity, RBAC, audit spine, notifications     | FR-01, FR-12, FR-14 — done |
 | 02    | 2    | Property lifecycle and admin verification      | FR-02, FR-03 — done        |
-| 03    | 3    | Search, facets, 100k seed, benchmark           | FR-06 — API done           |
+| 03    | 3    | Search, facets, map, 100k seed, benchmark      | FR-06 — done               |
 | 04    | 4    | Brokers, clients, lead routing                 | FR-04, FR-05               |
 | 05    | 5    | Matching engine and site visits                | FR-07, FR-08               |
 | 06    | 6    | Offers, deals, agreement PDFs                  | FR-09, FR-10               |

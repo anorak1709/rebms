@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth/useAuth';
 import { AppShell, type View } from './components/AppShell';
 import { DashboardPage } from './pages/DashboardPage';
 import { ListingsPage } from './pages/ListingsPage';
+import { SearchPage } from './pages/SearchPage';
 import { LoginPage } from './pages/LoginPage';
 import { StatusPage } from './pages/StatusPage';
 import { UsersPage } from './pages/UsersPage';
@@ -31,6 +32,7 @@ function Routes() {
   return (
     <AppShell user={state.user} view={active} onNavigate={setView} onSignOut={signOut}>
       {active === 'dashboard' && <DashboardPage />}
+      {active === 'search' && <SearchPage />}
       {active === 'listings' && <ListingsPage user={state.user} />}
       {active === 'verification' && <VerificationPage user={state.user} />}
       {active === 'users' && <UsersPage />}

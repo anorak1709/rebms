@@ -4,6 +4,9 @@ name: rebms
 # at each node_modules path, so pnpm's symlinks live in the container's
 # filesystem instead of leaking onto the host (which has no Node at all).
 x-node: &node
+  # Postgres restarting takes the worker's connections with it and it exits
+  # cleanly — a durable queue is worthless if its consumer stays down.
+  restart: unless-stopped
   build:
     context: .
     dockerfile: infra/docker/dev.Dockerfile
@@ -23,6 +26,7 @@ x-node: &node
 
 services:
   postgres:
+    restart: unless-stopped
     image: postgis/postgis:16-3.4
     environment:
       POSTGRES_USER: rebms
@@ -41,6 +45,7 @@ services:
       retries: 20
 
   meilisearch:
+    restart: unless-stopped
     image: getmeili/meilisearch:v1.11
     environment:
       MEILI_ENV: development
@@ -54,6 +59,7 @@ services:
   # S3-compatible object storage. Production points the same client at
   # Cloudflare R2 or Supabase Storage — one code path, not a dev-only fake.
   minio:
+    restart: unless-stopped
     image: minio/minio:RELEASE.2024-10-13T13-34-11Z
     command: server /data --console-address ":9001"
     environment:
