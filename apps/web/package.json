@@ -14,10 +14,11 @@
   },
   "dependencies": {
     "@rebms/shared": "workspace:*",
+    "@supabase/supabase-js": "^2.115.0",
     "maplibre-gl": "^6.6.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.18.3",
+    "recharts": "^3.10.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {

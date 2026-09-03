@@ -1,5 +1,9 @@
 import type { SearchFacets } from '@rebms/shared';
+import { useState } from 'react';
 import { FACET_ORDER, humanise, type FacetKey, type SearchParams } from '../lib/search';
+
+/** Enough cities to scan without the panel becoming a directory. */
+const CITIES_SHOWN = 8;
 
 /**
  * Filters driven by the facet counts the search engine returned, rather than by
@@ -21,7 +25,11 @@ export function SearchFilters({
     onChange({ ...params, [key]: current === parsed ? undefined : parsed, page: 1 });
   }
 
+  const [allCities, setAllCities] = useState(false);
   const cityEntries = Object.entries(facets.city).sort((a, b) => b[1] - a[1]);
+  // Ranked by count, so a smaller market — Noida, say — falls off the end and
+  // looks to the person searching like a city with no listings at all.
+  const shownCities = allCities ? cityEntries : cityEntries.slice(0, CITIES_SHOWN);
 
   return (
     <div className="space-y-6">
@@ -31,7 +39,7 @@ export function SearchFilters({
             City
           </legend>
           <div className="mt-2 flex flex-wrap gap-2">
-            {cityEntries.slice(0, 8).map(([value, count]) => (
+            {shownCities.map(([value, count]) => (
               <FacetChip
                 key={value}
                 label={value}
@@ -46,6 +54,15 @@ export function SearchFilters({
                 }
               />
             ))}
+            {cityEntries.length > CITIES_SHOWN && (
+              <button
+                type="button"
+                onClick={() => setAllCities(!allCities)}
+                className="rounded-full px-3 py-1 text-xs font-semibold text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400"
+              >
+                {allCities ? 'Show fewer' : `${cityEntries.length - CITIES_SHOWN} more cities`}
+              </button>
+            )}
           </div>
         </fieldset>
       )}

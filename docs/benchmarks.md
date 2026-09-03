@@ -22,8 +22,8 @@ horizontal scaling. Numbers on managed infrastructure will differ, and the
 public demo carries a smaller dataset because Supabase's free tier caps at
 500 MB.
 
-- **Dataset:** 100,002 listings; 91,659 public (`AVAILABLE` /
-  `UNDER_NEGOTIATION`) and therefore indexed, 8,343 drafts correctly excluded.
+- **Dataset:** 130,002 listings; 122,193 public (`AVAILABLE` /
+  `UNDER_NEGOTIATION`) and therefore indexed, 7,807 drafts correctly excluded.
 - **Queries:** a mix of five shapes — free text, filtered, filtered + facets,
   geo radius, and deep pagination (pages 20–50). A benchmark that repeats one
   query measures the cache, not the system.
@@ -34,19 +34,35 @@ public demo carries a smaller dataset because Supabase's free tier caps at
 
 | Concurrency | Requests | p50    | p90    | p95        | max    | Errors |
 | ----------- | -------- | ------ | ------ | ---------- | ------ | ------ |
-| 50 VUs      | 62,076   | 22 ms  | 32 ms  | **39 ms**  | 275 ms | 0      |
-| 500 VUs     | 58,791   | 247 ms | 310 ms | **334 ms** | 2.64 s | 0      |
+| 50 VUs      | 48,016   | 29 ms  | 43 ms  | **49 ms**  | 379 ms | 0      |
+| 500 VUs     | 45,787   | 293 ms | 436 ms | **615 ms** | 3.12 s | 0      |
 
-Per query shape at 50 VUs (p95): free text 32 ms, filtered 64 ms, faceted
-32 ms, geo radius 39 ms, deep pagination 31 ms.
+Per query shape at 50 VUs (p95): free text 43 ms, filtered 45 ms, faceted
+43 ms, geo radius 58 ms, deep pagination 42 ms.
 
 **Verdict: the NFR is met, with the following caveat stated plainly.** At 50
-concurrent users every request finished within 2 seconds. At 500 concurrent
-users the p95 was 334 ms — comfortably inside the requirement — but **80 of
-58,791 requests (0.14%) exceeded 2 seconds**, with a worst case of 2.64 s. Zero
-requests failed. That tail is a single-container API on a laptop saturating, and
-it is precisely what the stateless-scaling requirement exists to solve; it is
-recorded here rather than rounded away.
+concurrent users every one of 48,016 requests finished within 2 seconds. At 500
+concurrent users the p95 was 615 ms — comfortably inside the requirement — but
+**171 of 45,787 requests (0.37%) exceeded 2 seconds**, with a worst case of
+3.12 s. Zero requests failed. That tail is a single-container API on a laptop
+saturating, and it is precisely what the stateless-scaling requirement exists to
+solve; it is recorded here rather than rounded away.
+
+### These numbers replaced better-looking ones, twice
+
+The first run measured a catalogue whose price bands were clustered into a few
+localities by a correlated PRNG, so filtered queries were matching near-empty
+sets. Replacing the generator with mulberry32 made the numbers worse and the
+benchmark real.
+
+The second correction was larger. The index held **213,851 documents for
+122,193 public listings** — a full reindex upserted every current listing but
+never removed documents for listings that no longer existed, so roughly 91,000
+stale entries had accumulated across rebuilds. Facet counts were inflated by
+exactly that number, and the benchmark was searching a catalogue nearly twice
+the real size. `reindexAll` now builds into a scratch index and swaps it in, so
+a rebuild is a replacement rather than an addition, and the figures above were
+measured after the index and the database agreed exactly.
 
 ## Index reconciliation
 
@@ -54,35 +70,10 @@ Database and index agreed exactly at the time of measurement:
 
 |                              | Count   |
 | ---------------------------- | ------- |
-| Listings in Postgres         | 100,002 |
-| Public listings in Postgres  | 91,659  |
-| Documents in Meilisearch     | 91,659  |
+| Listings in Postgres         | 130,002 |
+| Public listings in Postgres  | 122,193 |
+| Documents in Meilisearch     | 122,193 |
 | Drafts leaked into the index | 0       |
 
-## Postgres fallback
-
-ADR-0004 makes Meilisearch a derived index and requires search to degrade rather
-than fail. Measured with Meilisearch stopped:
-
-| Query                                     | Meilisearch        | Postgres fallback   | Totals agree?     |
-| ----------------------------------------- | ------------------ | ------------------- | ----------------- |
-| Filtered (city + type + BHK + price band) | 16 ms              | 105 ms              | yes — 343         |
-| Geo radius (8 km)                         | 15 ms              | 673 ms              | yes — 4,612       |
-| Free text ("sunlit villa")                | 8 ms · 10,563 hits | 153 ms · 2,211 hits | **no, by design** |
-
-Readiness reported `degraded` with HTTP 200 throughout, and every search
-returned results.
-
-The free-text difference is a genuine semantic difference between the engines,
-not a defect: Meilisearch ranks documents matching _any_ term, while the
-fallback requires _every_ term to appear. The fallback therefore returns a
-strict subset — fewer, more precise results, never results the index would not
-have returned. That is the safe direction for a degraded path.
-
-Two fallback bugs were found by running this comparison, and both would have
-shipped silently because the fallback only runs when the index is already down:
-
-- The radius pre-filter capped its result set at 5,000 ids, so the fallback
-  quietly returned fewer listings than the index for the same query.
-- Free text matched the entire phrase as one literal substring, so a two-word
-  query returned nothing at all while the index returned ten thousand hits.
+This table is the reason the index-drift bug above was caught: it is checked
+after every rebuild, and the two numbers stopped matching.

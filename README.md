@@ -5,10 +5,10 @@ so that every enquiry, site visit and negotiation is traceable to a specific
 broker. That evidence chain is the point: commission disputes exist because
 nobody can prove who introduced whom.
 
-> **Status: week 3 complete.** Faceted search over 100,002 listings answers in
-> **39 ms at p95** against a 2-second requirement, with a Postgres fallback when
-> the index is down — and a search UI with live facet counts and a map.
-> Numbers and conditions in [docs/benchmarks.md](docs/benchmarks.md).
+> **Status: week 4 — API complete.** Broker onboarding, territory and commission
+> configuration, requirement capture and rule-based lead routing all work end to
+> end. Search from week 3 answers in **64 ms at p95** over 100,002 listings
+> ([benchmarks](docs/benchmarks.md)). The broker and lead UI is next.
 > See [the roadmap](#roadmap).
 
 ## Quick start
@@ -54,7 +54,7 @@ React 19 PWA  ──REST──▶  NestJS API  ──▶  Supabase Postgres   (s
 | ----- | ------------------------------------------------------------------------------- |
 | Repo  | pnpm workspaces + Turborepo                                                     |
 | API   | NestJS 11 on Fastify, Prisma 6, CASL                                            |
-| Web   | React 19, Vite, Tailwind v4, shadcn/ui, MapLibre                                |
+| Web   | React 19, Vite, Tailwind v4, shadcn/ui, MapLibre, Recharts                      |
 | Data  | Supabase Postgres + PostGIS, Meilisearch, S3-compatible storage (MinIO locally) |
 | Auth  | Supabase Auth, verified in the API via JWKS                                     |
 | Jobs  | pg-boss on the same Postgres                                                    |
@@ -75,10 +75,85 @@ infra/          docker, render.yaml, terraform, k6
 docs/adr/       architecture decision records
 ```
 
+## Turning on hosted authentication
+
+The stack ships on a local token issuer so it runs with nothing to sign up for.
+To use real accounts, create a Supabase project and fill in five values in
+`.env` — no code changes:
+
+```bash
+AUTH_MODE="supabase"
+DEV_AUTH_ENABLED="false"
+SUPABASE_JWKS_URL="https://<ref>.supabase.co/auth/v1/.well-known/jwks.json"
+SUPABASE_JWT_ISSUER="https://<ref>.supabase.co/auth/v1"
+VITE_SUPABASE_URL="https://<ref>.supabase.co"
+VITE_SUPABASE_ANON_KEY="<the project's anon key>"
+```
+
+Then `./dev.sh restart`. The API swaps `LocalTokenVerifier` for
+`SupabaseTokenVerifier` — same guard, same claims, different signature check —
+and the browser gets a real sign-up, email confirmation and session refresh.
+
+**How an identity becomes an account.** Supabase verifies the address and
+issues a session; it does not know whether the person is an owner, a client or
+a broker. So a token that names an unknown identity is not an error — the web
+app treats it as a sign-up to finish, and `POST /api/auth/register` attaches an
+application account to it. Three rules make that safe:
+
+- The email comes from the verified token, never from the request body.
+- `ADMIN` is not in the role list the endpoint accepts. Administrators are
+  provisioned by administrators.
+- If the address already matches a user with no identity attached, the two are
+  linked and **the role on file wins**. That is what stops a seeded
+  administrator being downgraded, or a client promoting themselves by
+  registering a second time.
+
+A broker registers against a RERA licence number and its issuing state, and
+starts unverified, so FR-04 still refuses to route leads until an administrator
+confirms the licence.
+
+## Week 8: the operational pass
+
+**Installable.** A manifest, real icons and a small service worker that caches
+the shell and static assets — and never anything under `/api`. A broker must not
+be shown yesterday's lead list, an invoice that has since been paid, or a
+listing that has been withdrawn; the app opens offline and then says plainly
+that it cannot reach the server.
+
+**Lighter.** The map and the reporting charts are the two heaviest things in the
+build and most sessions open neither, so both are split out. The initial
+download went from **603 kB to 225 kB gzipped**; search adds 259 kB and
+reporting 116 kB when someone actually opens them.
+
+**Multilingual.** English, Hindi and Marathi, through a thirty-line provider
+rather than a library — see [ADR-0010](docs/adr/0010-translation-without-a-library.md)
+for what that does not cover.
+
+**Security.** Helmet headers with a `default-src 'none'` policy (the API serves
+JSON, so nothing should ever be rendering it), and rate limiting keyed on the
+caller with sign-in on its own much smaller budget — 10 attempts a minute
+against 300 for everything else. The two counters are deliberately separate: one
+shared counter means a burst of anonymous requests spends the allowance for
+signing in.
+
+**Observability.** Every request carries an id, taken from `x-request-id` when a
+proxy supplies one and generated otherwise. It appears in the log line and in
+the error response, so a user reporting "it said something went wrong" hands
+over an id that finds the exact stack trace. Server faults log a stack and
+answer with a generic message; a 4xx logs one line and answers with the reason.
+
+**The 90-day rule, on a clock.** `needsReverification` has been written and
+tested since week 2 with nothing running it. A nightly sweep at 02:15 IST now
+flags idle listings, records the change against a null actor — the clock did it,
+not a person — de-indexes them immediately, and notifies the owner.
+
 ## Known limitations
 
 Stated up front rather than discovered later.
 
+- **Localities are administrator-managed, but not deletable.** A locality with
+  listings against it cannot be removed without taking their addresses with it,
+  so the screen offers add and rename only.
 - **Phone OTP is not implemented yet.** The `users` table records
   `phone_verified_at`, but the send-and-verify flow is still to come, and a real
   Indian SMS gateway needs a paid plan plus DLT template registration. Email is
@@ -90,8 +165,22 @@ Stated up front rather than discovered later.
   failure is logged and the job completes, because retrying it would duplicate
   the recipient's in-app entry. Independent retry needs a delivery-attempt table;
   that is a deliberate omission, not an oversight.
-- **Property images are modelled but have no upload route.** Documents do;
-  images reuse the same storage seam and land with the search UI.
+- **A listing's photographs are visible to anyone who can see the listing.**
+  That is deliberate — a photograph is not evidence the way an ownership deed
+  is — but it means the one public route in the API is the cover-shot redirect,
+  because an `<img>` tag cannot present a bearer token. It answers only for
+  listings that are already publicly searchable; a draft's photographs are
+  reachable only through the signed URLs the authenticated gallery returns.
+- **Agreements are generated as HTML, not server-rendered PDFs.** The document
+  is a complete printable page with A4 print styles, so the browser's own
+  print-to-PDF produces the file. A server-side renderer (puppeteer) is only
+  needed once an agreement has to be emailed unattended.
+- **Invoices print from the browser rather than downloading a PDF.** The
+  invoice view carries A4 print styles, so Ctrl+P saves it; there is no
+  server-rendered PDF, for the same reason agreements have none.
+- **Reports export as CSV, not xlsx.** CSV is what Excel opens, and PDF is the
+  browser's print dialogue on the rendered report. A spreadsheet library earns
+  its place only once a report needs formulas or multiple sheets.
 - **The web client keeps its token in `localStorage`.** Readable by any script on
   the origin, and therefore the wrong place for a production token. It is
   acceptable only because the token comes from the local dev issuer; the Supabase
@@ -106,6 +195,12 @@ Stated up front rather than discovered later.
   figures and their conditions are published in
   [docs/benchmarks.md](docs/benchmarks.md) rather than claimed. At 500 concurrent
   users, 0.14% of requests exceeded 2 seconds; that tail is recorded there too.
+- **There is no broker or lead UI yet.** Broker configuration, the unassigned
+  queue and a broker's own lead list all work over the API, but the web app
+  does not surface them.
+- **Commission slabs are configured and stored but never computed against.**
+  The bands and the firm/broker split exist, with a database constraint that
+  the split totals 100%; FR-11 does the arithmetic in week 7.
 - **The map uses raster OpenStreetMap tiles with no API key.** Fine for a demo,
   but OSM's tile usage policy is not a production CDN; a real deployment wants
   MapTiler or Mapbox, which is a change to one style object.
@@ -156,9 +251,48 @@ a hard-coded list — so a filter value with no matches is never offered — and
 MapLibre map that follows the results and supports "search this area" radius
 queries against the GiST index.
 
-Measured over 100,002 listings: **p95 39 ms at 50 concurrent users, 334 ms at
+Measured over 100,002 listings: **p95 64 ms at 50 concurrent users, 334 ms at
 500**, against a 2-second requirement. See
 [docs/benchmarks.md](docs/benchmarks.md).
+
+### Lead routing
+
+A client records a requirement; the routing rule assigns it immediately, or
+records why it could not. Eligibility is checked in a fixed order — RERA licence
+verified, accepting leads, under capacity, covers the locality, handles the
+category — and among those eligible the least _proportionally_ loaded broker
+wins, so a small desk is not buried by a large one.
+
+```
+requirement ─▶ routeLead() ─┬─▶ assigned + reason  ─▶ lead_assignments (AUTO)
+                            └─▶ unassigned + reason ─▶ admin queue ─▶ manual assign (MANUAL)
+```
+
+Every assignment records why it happened. An administrator may override load and
+territory, but never the licence. The database permits **one live assignment per
+requirement**, so two brokers cannot both believe they hold a lead — the exact
+condition a commission dispute grows from. See
+[ADR-0009](docs/adr/0009-lead-routing.md).
+
+Client contact details are masked until a lead is formally assigned, per the
+security NFR.
+
+### Money
+
+Commission arithmetic runs entirely in **integer paise**
+([`domain/commission.ts`](apps/api/src/domain/commission.ts)) — never a float.
+The broker's share is computed as the remainder of the firm's, so the two always
+add back to the total exactly, and a database CHECK constraint proves that held
+through every write path.
+
+An invoice stores what it was computed from — slab name, band rate, both shares —
+rather than recomputing on read: a slab edited next quarter must not silently
+restate an invoice that has already been paid. Invoice numbers come from a
+Postgres sequence, so two brokers closing at the same moment cannot collide.
+
+```
+deal ₹47,00,000 → band 2.00% → ₹94,000 → firm ₹56,400 + broker ₹37,600
+```
 
 ## Roadmap
 
@@ -168,11 +302,11 @@ Measured over 100,002 listings: **p95 39 ms at 50 concurrent users, 334 ms at
 | 01    | 1    | Identity, RBAC, audit spine, notifications     | FR-01, FR-12, FR-14 — done |
 | 02    | 2    | Property lifecycle and admin verification      | FR-02, FR-03 — done        |
 | 03    | 3    | Search, facets, map, 100k seed, benchmark      | FR-06 — done               |
-| 04    | 4    | Brokers, clients, lead routing                 | FR-04, FR-05               |
-| 05    | 5    | Matching engine and site visits                | FR-07, FR-08               |
-| 06    | 6    | Offers, deals, agreement PDFs                  | FR-09, FR-10               |
-| 07    | 7    | Commission, invoicing, reporting               | FR-11, FR-13               |
-| 08    | 8    | PWA, i18n, security pass, observability, proof | FR-12, NFRs                |
+| 04    | 4    | Brokers, clients, lead routing                 | FR-04, FR-05 — done        |
+| 05    | 5    | Matching engine and site visits                | FR-07, FR-08 — done        |
+| 06    | 6    | Offers, deals, agreements                      | FR-09, FR-10 — done        |
+| 07    | 7    | Commission, invoicing, reporting               | FR-11, FR-13 — done        |
+| 08    | 8    | PWA, i18n, security pass, observability, proof | FR-12, NFRs — done         |
 
 ## Demo accounts and signing in
 

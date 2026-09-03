@@ -1,5 +1,6 @@
-import { PropertySort, type SearchResponse } from '@rebms/shared';
+import { PropertySort, type AuthUser, type SearchResponse } from '@rebms/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ListingDetail } from '../components/ListingDetail';
 import { PropertyMap } from '../components/PropertyMap';
 import { SearchFilters } from '../components/SearchFilters';
 import { StatusBadge } from '../components/StatusBadge';
@@ -17,8 +18,10 @@ const SORT_LABELS: Record<string, string> = {
 
 const EMPTY: SearchParams = { page: 1, pageSize: 20, sort: 'relevance' };
 
-export function SearchPage() {
+export function SearchPage({ user }: { user: AuthUser }) {
   const [params, setParams] = useState<SearchParams>(EMPTY);
+  /** The listing being read. Search state stays mounted underneath it. */
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +72,20 @@ export function SearchPage() {
   );
 
   const totalPages = result ? Math.max(1, Math.ceil(result.total / (params.pageSize ?? 20))) : 1;
+
+  // Returning lands back on the same page of the same search: this component
+  // stays mounted, so the query, filters and results are still in state.
+  if (detailId) {
+    return (
+      <ListingDetail
+        propertyId={detailId}
+        user={user}
+        onBack={() => setDetailId(null)}
+        onChanged={() => void run(params)}
+        backLabel="Back to results"
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -165,8 +182,10 @@ export function SearchPage() {
                 <button
                   type="button"
                   onMouseEnter={() => setSelectedId(hit.id)}
-                  onClick={() => setSelectedId(hit.id)}
-                  className={`flex w-full flex-wrap items-center justify-between gap-3 px-2 py-4 text-left transition-colors ${
+                  onFocus={() => setSelectedId(hit.id)}
+                  onClick={() => setDetailId(hit.id)}
+                  aria-label={`Open ${hit.title}`}
+                  className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:hover:bg-slate-800/50 ${
                     selectedId === hit.id ? 'bg-slate-50 dark:bg-slate-800/50' : ''
                   }`}
                 >

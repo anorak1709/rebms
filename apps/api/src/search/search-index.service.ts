@@ -36,8 +36,13 @@ export class SearchIndexService implements OnModuleInit {
 
   async ensureIndex(): Promise<void> {
     await this.client.createIndex(PROPERTY_INDEX, { primaryKey: 'id' }).catch(() => undefined);
+    await this.applySettings(this.index);
+    this.logger.log(`Search index "${PROPERTY_INDEX}" configured`);
+  }
 
-    await this.index.updateSettings({
+  /** The same settings for the live index and for a rebuild about to replace it. */
+  private async applySettings(index: Index<PropertyDocument>): Promise<void> {
+    const task = await index.updateSettings({
       searchableAttributes: ['title', 'localityName', 'city', 'addressLine', 'description'],
       filterableAttributes: [
         'status',
@@ -55,11 +60,12 @@ export class SearchIndexService implements OnModuleInit {
       ],
       sortableAttributes: ['expectedPriceValue', 'carpetAreaSqft', 'publishedAtTs', '_geo'],
       // Exact totals are wanted for pagination over the full catalogue rather
-      // than Meilisearch's default 1,000-hit ceiling.
-      pagination: { maxTotalHits: 100_000 },
+      // than Meilisearch's default 1,000-hit ceiling. It has to stay ahead of
+      // the catalogue: at 100,000 against 122,193 listings the result count
+      // silently stopped at the cap and reported a smaller catalogue.
+      pagination: { maxTotalHits: 500_000 },
     });
-
-    this.logger.log(`Search index "${PROPERTY_INDEX}" configured`);
+    await this.client.waitForTask(task.taskUid);
   }
 
   /**
@@ -86,9 +92,27 @@ export class SearchIndexService implements OnModuleInit {
     return 'indexed';
   }
 
-  /** Full rebuild. The index is derived, so this is always safe to run. */
+  /**
+   * Full rebuild, into a scratch index that is then swapped in.
+   *
+   * Rebuilding in place looks simpler and is wrong: `addDocuments` upserts but
+   * never deletes, so every listing that has since been withdrawn, unpublished
+   * or removed from the database keeps its document. The index then reports
+   * more listings than exist and links to some that do not — which is exactly
+   * the drift this method is supposed to repair. Swapping makes the rebuild a
+   * replacement, and search keeps serving the old index until it completes.
+   */
   async reindexAll(): Promise<number> {
     await this.ensureIndex();
+
+    const scratch = `${PROPERTY_INDEX}_rebuild`;
+    await this.dropIndex(scratch);
+    await this.client.waitForTask(
+      (await this.client.createIndex(scratch, { primaryKey: 'id' })).taskUid,
+    );
+
+    const target = this.client.index<PropertyDocument>(scratch);
+    await this.applySettings(target);
 
     let cursor: string | undefined;
     let indexed = 0;
@@ -103,12 +127,29 @@ export class SearchIndexService implements OnModuleInit {
       });
       if (batch.length === 0) break;
 
-      await this.index.addDocuments(batch.map(toDocument), { primaryKey: 'id' });
+      // Waited on rather than fired off: the swap below must not happen while
+      // documents are still being ingested, or it publishes a partial index.
+      const task = await target.addDocuments(batch.map(toDocument), { primaryKey: 'id' });
+      await this.client.waitForTask(task.taskUid, { timeOutMs: 120_000 });
+
       indexed += batch.length;
       cursor = batch[batch.length - 1]?.id;
       this.logger.log(`Reindexed ${indexed} listings…`);
     }
 
+    const swap = await this.client.swapIndexes([{ indexes: [PROPERTY_INDEX, scratch] }]);
+    await this.client.waitForTask(swap.taskUid);
+    // The scratch name now holds what the live index used to.
+    await this.dropIndex(scratch);
+
     return indexed;
+  }
+
+  private async dropIndex(uid: string): Promise<void> {
+    try {
+      await this.client.waitForTask((await this.client.deleteIndex(uid)).taskUid);
+    } catch {
+      // Nothing to drop, which is the normal case on a first run.
+    }
   }
 }

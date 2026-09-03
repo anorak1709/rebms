@@ -1,5 +1,6 @@
 import { subject } from '@casl/ability';
 import { accessibleBy } from '@casl/prisma';
+import type { Property } from '@rebms/db';
 import {
   BadRequestException,
   ForbiddenException,
@@ -287,6 +288,28 @@ export class PropertiesService {
   }
 
   /**
+   * Whether the caller may see this listing at all — the same rule findOne
+   * applies, so a photograph is exactly as visible as the listing it belongs
+   * to and no more.
+   */
+  async assertCanRead(user: AuthenticatedUser, propertyId: string): Promise<void> {
+    const property = await this.prisma.client.property.findUnique({
+      where: { id: propertyId },
+      select: { id: true, ownerId: true, status: true },
+    });
+    if (!property) throw new NotFoundException(`No property ${propertyId}`);
+
+    const ability = this.abilities.createFor(user);
+    if (
+      !ability.can('read', subject('Property', property as Property)) &&
+      !(await this.hasLiveMandate(user, propertyId))
+    ) {
+      // 404 rather than 403, for the same reason findOne does it.
+      throw new NotFoundException(`No property ${propertyId}`);
+    }
+  }
+
+  /**
    * Whether the caller may attach files to this listing. Delegates to the same
    * write check the listing itself uses, so the two cannot diverge.
    */
@@ -334,6 +357,8 @@ export class PropertiesService {
    */
   private async queueSearchSync(propertyId: string): Promise<void> {
     await this.queue.publish(QUEUES.searchSync, { propertyId });
+    // A listing entering or leaving the market changes who matches it (FR-07).
+    await this.queue.publish(QUEUES.matching, { propertyId });
   }
 
   private async loadForWrite(user: AuthenticatedUser, id: string) {

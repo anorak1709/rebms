@@ -3,6 +3,8 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { NotificationDispatcher } from './notifications/notification.dispatcher';
+import { MatchingWorker } from './matching/matching.worker';
+import { ReverificationWorker } from './properties/reverification.worker';
 import { SearchSyncWorker } from './search/search-sync.worker';
 
 /**
@@ -17,6 +19,8 @@ async function bootstrap(): Promise<void> {
 
   await app.get(NotificationDispatcher).startWorking();
   await app.get(SearchSyncWorker).startWorking();
+  await app.get(MatchingWorker).startWorking();
+  await app.get(ReverificationWorker).startWorking();
   Logger.log('REBMS worker running', 'Bootstrap');
 }
 

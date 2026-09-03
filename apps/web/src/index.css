@@ -1,4 +1,58 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap');
 @import 'tailwindcss';
+
+/**
+ * The palette is defined by retuning the two ramps the application already
+ * uses, rather than introducing a third vocabulary: every existing `slate-*`
+ * and `emerald-*` class picks up the new colour without being rewritten.
+ *
+ * `slate` is a warm ink with a slight green cast so it sits under the brand
+ * rather than fighting it; `emerald` is a deeper, less electric green than the
+ * default, which reads as property rather than as a framework demo.
+ */
+@theme {
+  --font-sans:
+    'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
+
+  --color-slate-50: #f7f8f6;
+  --color-slate-100: #eef1ee;
+  --color-slate-200: #dfe4e0;
+  --color-slate-300: #c6cec8;
+  --color-slate-400: #96a29a;
+  --color-slate-500: #6e7a72;
+  --color-slate-600: #55605a;
+  --color-slate-700: #414b46;
+  --color-slate-800: #2a322e;
+  --color-slate-900: #171d1a;
+  --color-slate-950: #0d1210;
+
+  --color-emerald-50: #e9f6f0;
+  --color-emerald-100: #d0ece0;
+  --color-emerald-200: #a6dcc4;
+  --color-emerald-300: #74c5a4;
+  --color-emerald-400: #44ac86;
+  --color-emerald-500: #1c9370;
+  --color-emerald-600: #0f7a5c;
+  --color-emerald-700: #0b6249;
+  --color-emerald-800: #094c39;
+  --color-emerald-900: #073a2c;
+  --color-emerald-950: #04241b;
+}
+
+@layer base {
+  /* Headings carry the weight; body text stays quiet. */
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
+  }
+
+  /* Prices, areas and record numbers line up in columns everywhere. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
 
 @layer base {
   :root {
@@ -40,4 +94,34 @@
   border-color: var(--color-slate-900);
   color: var(--color-white);
   z-index: 1;
+}
+
+/* A document view — the commission invoice — prints on its own: everything
+   else on the page is application chrome. `visibility` rather than `display`,
+   so the printable subtree is not collapsed along with its hidden ancestors. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .printable,
+  .printable * {
+    visibility: visible;
+  }
+
+  .printable {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+
+  .print-hidden {
+    display: none !important;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 18mm;
 }

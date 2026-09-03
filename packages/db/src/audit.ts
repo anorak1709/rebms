@@ -15,6 +15,9 @@ export const AUDITED_MODELS = new Set([
   'Property',
   'PropertyDocument',
   'PropertyMandate',
+  // Reference data, but administrator-editable: renaming a locality changes
+  // which listings appear under it, so the change needs an actor and a time.
+  'Locality',
 ]);
 
 export type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE';

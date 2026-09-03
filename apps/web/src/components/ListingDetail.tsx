@@ -2,6 +2,8 @@ import type { AuthUser, PropertyDetail, PropertyStatus } from '@rebms/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { fetchProperty, formatPrice, STATUS_LABELS, transitionProperty } from '../lib/properties';
 import { DocumentsPanel } from './DocumentsPanel';
+import { ImagesPanel } from './ImagesPanel';
+import { PropertyOffers } from './PropertyOffers';
 import { StatusBadge } from './StatusBadge';
 import { Button, Card, ErrorNote } from './ui';
 
@@ -25,11 +27,14 @@ export function ListingDetail({
   user,
   onBack,
   onChanged,
+  backLabel = 'Back to listings',
 }: {
   propertyId: string;
   user: AuthUser;
   onBack: () => void;
   onChanged?: () => void;
+  /** Says where back actually goes — search and the listings tab both open this. */
+  backLabel?: string;
 }) {
   const [property, setProperty] = useState<PropertyDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +97,7 @@ export function ListingDetail({
           onClick={onBack}
           className="text-sm text-slate-500 underline-offset-4 hover:underline dark:text-slate-400"
         >
-          ← Back to listings
+          ← {backLabel}
         </button>
 
         <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
@@ -136,12 +141,20 @@ export function ListingDetail({
       </Card>
 
       <Card>
+        <ImagesPanel propertyId={property.id} canEdit={canUpload} onChanged={() => void load()} />
+      </Card>
+
+      <Card>
         <DocumentsPanel
           propertyId={property.id}
           documents={property.documents}
           canUpload={canUpload}
           onChanged={() => void load()}
         />
+      </Card>
+
+      <Card>
+        <PropertyOffers property={property} user={user} onChanged={() => void load()} />
       </Card>
 
       {property.allowedTransitions.length > 0 && (

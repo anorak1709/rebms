@@ -70,6 +70,30 @@ const CITIES: { city: string; state: string; lat: number; lng: number; localitie
     lng: 88.3639,
     localities: ['Salt Lake', 'New Town', 'Ballygunge'],
   },
+  {
+    city: 'Delhi',
+    state: 'DL',
+    lat: 28.6139,
+    lng: 77.209,
+    localities: ['Dwarka', 'Saket', 'Vasant Kunj', 'Rohini', 'Hauz Khas', 'Karol Bagh'],
+  },
+  // Gurugram and Noida are separate cities in separate states, not Delhi
+  // localities — the RERA rules FR-04 configures are per state, so folding NCR
+  // into one "Delhi" city would file a Haryana listing under Delhi's regulator.
+  {
+    city: 'Gurugram',
+    state: 'HR',
+    lat: 28.4595,
+    lng: 77.0266,
+    localities: ['DLF Phase 3', 'Golf Course Road', 'Sohna Road', 'Sector 56'],
+  },
+  {
+    city: 'Noida',
+    state: 'UP',
+    lat: 28.5355,
+    lng: 77.391,
+    localities: ['Sector 62', 'Sector 137', 'Sector 150'],
+  },
 ];
 
 const PROPERTY_TYPES = [
@@ -95,10 +119,18 @@ const ADJECTIVES = [
 
 // Deterministic PRNG, so a benchmark is reproducible rather than a new dataset
 // every run.
+//
+// mulberry32 rather than a classic LCG: successive LCG draws are correlated,
+// and because locality and price are drawn back to back, that correlation
+// clustered whole price bands into particular localities — most localities had
+// no listing at all under 90 lakh while a couple had hundreds. The generated
+// catalogue has to be uniform or every filtered query benchmarks a skew.
 let seed = 42;
 function random(): number {
-  seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-  return seed / 2_147_483_648;
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
 }
 const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!;
 const between = (min: number, max: number) => Math.floor(min + random() * (max - min));
@@ -167,7 +199,11 @@ async function main(): Promise<void> {
         // so that filters and the index-exclusion rule are exercised.
         status: random() < 0.88 ? 'AVAILABLE' : random() < 0.5 ? 'UNDER_NEGOTIATION' : 'DRAFT',
         publishedAt: new Date(Date.now() - between(0, 240) * 86_400_000),
-        lastActivityAt: new Date(Date.now() - between(0, 200) * 86_400_000),
+        // Inside the 90-day idle window for most of the catalogue, with a
+        // realistic minority past it — a seed that makes half the inventory
+        // stale would have the re-verification sweep empty the search index on
+        // its first night, which says nothing true about the rule.
+        lastActivityAt: new Date(Date.now() - between(0, 95) * 86_400_000),
         updatedAt: new Date(),
       });
     }

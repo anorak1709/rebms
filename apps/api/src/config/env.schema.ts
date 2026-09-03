@@ -38,6 +38,13 @@ export const EnvSchema = z
     SUPABASE_JWKS_URL: z.string().url().optional(),
     SUPABASE_JWT_ISSUER: z.string().url().optional(),
 
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+
+    /** Requests per minute per caller, before 429s start. */
+    RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
+    /** The much smaller budget for sign-in and registration attempts. */
+    RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(10),
+
     /** Exposes POST /api/auth/dev-token, which mints a token for any seeded user. */
     DEV_AUTH_ENABLED: booleanFlag,
 

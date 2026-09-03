@@ -6,6 +6,7 @@ export const NotificationEvent = z.enum([
   'ENQUIRY_RECEIVED',
   'LEAD_ASSIGNED',
   'VISIT_SCHEDULED',
+  'NEW_MATCHES',
   'VISIT_REMINDER',
   'OFFER_RECEIVED',
   'PAYMENT_RECORDED',

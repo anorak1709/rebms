@@ -47,6 +47,17 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
     await this.boss.stop({ graceful: true });
   }
 
+  /**
+   * A job the clock enqueues rather than a user action. pg-boss keeps the
+   * schedule in Postgres, so it survives a restart and does not fire twice
+   * when a second worker is running — which a bare setInterval in each
+   * container would.
+   */
+  async schedule(name: QueueName, cron: string): Promise<void> {
+    await this.boss.schedule(name, cron, {}, { tz: 'Asia/Kolkata' });
+    this.logger.log(`Scheduled ${name} at "${cron}" (Asia/Kolkata)`);
+  }
+
   publish(name: QueueName, data: object): Promise<string | null> {
     return this.boss.send(name, data, {
       retryLimit: 5,

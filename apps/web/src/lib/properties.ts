@@ -2,6 +2,7 @@ import {
   Locality,
   PropertyDetail,
   PropertyDocumentSummary,
+  PropertyImage,
   PropertyPage,
   SignedUrlResponse,
   UploadTicket,
@@ -9,9 +10,10 @@ import {
   type PropertyDocumentType,
   type PropertyListQuery,
   type PropertyStatus,
+  type SaveLocalityRequest,
 } from '@rebms/shared';
 import { z } from 'zod';
-import { apiGet, apiSend } from './api';
+import { apiGet, apiSend, apiVoid } from './api';
 
 const LocalityList = z.array(Locality);
 const DocumentList = z.array(PropertyDocumentSummary);
@@ -123,4 +125,58 @@ export function formatPrice(value: string): string {
   if (amount >= 10_000_000) return `₹${(amount / 10_000_000).toFixed(2)} Cr`;
   if (amount >= 100_000) return `₹${(amount / 100_000).toFixed(2)} L`;
   return `₹${amount.toLocaleString('en-IN')}`;
+}
+
+export function createLocality(body: SaveLocalityRequest) {
+  return apiSend('/localities', Locality, { method: 'POST', body });
+}
+
+export function updateLocality(id: string, body: SaveLocalityRequest) {
+  return apiSend(`/localities/${id}`, Locality, { method: 'PATCH', body });
+}
+
+const ImageList = z.array(PropertyImage);
+
+export const fetchImages = (propertyId: string) =>
+  apiGet(`/properties/${propertyId}/images`, ImageList);
+
+export const setPrimaryImage = (propertyId: string, imageId: string) =>
+  apiSend(`/properties/${propertyId}/images/${imageId}/primary`, ImageList, {
+    method: 'POST',
+    body: {},
+  });
+
+export const deleteImage = (propertyId: string, imageId: string) =>
+  apiVoid(`/properties/${propertyId}/images/${imageId}`, { method: 'DELETE' });
+
+/** Same three steps as a document: ticket, straight-to-bucket PUT, then record. */
+export async function uploadImage(
+  propertyId: string,
+  file: File,
+  caption?: string,
+): Promise<PropertyImage> {
+  const ticket = await apiSend(`/properties/${propertyId}/images/upload-url`, UploadTicket, {
+    method: 'POST',
+    body: { originalName: file.name, mimeType: file.type },
+  });
+
+  if (file.size > ticket.maxBytes) {
+    throw new Error(
+      `That image is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit is ${
+        ticket.maxBytes / 1024 / 1024
+      } MB.`,
+    );
+  }
+
+  const put = await fetch(ticket.uploadUrl, {
+    method: 'PUT',
+    headers: { 'content-type': file.type },
+    body: file,
+  });
+  if (!put.ok) throw new Error(`The upload was rejected by storage (${put.status}).`);
+
+  return apiSend(`/properties/${propertyId}/images`, PropertyImage, {
+    method: 'POST',
+    body: { storageKey: ticket.storageKey, ...(caption ? { caption } : {}) },
+  });
 }

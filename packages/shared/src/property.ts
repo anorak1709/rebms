@@ -37,6 +37,23 @@ export const Locality = z.object({
 export type Locality = z.infer<typeof Locality>;
 
 /**
+ * Localities are reference data an administrator maintains, not a free-text
+ * field: FR-02 requires a listing to reference a known one, and the RERA
+ * fields FR-04 configures are per state.
+ */
+export const SaveLocalityRequest = z.object({
+  name: z.string().trim().min(2).max(120),
+  city: z.string().trim().min(2).max(120),
+  /** The state code the RERA rules are keyed on — "MH", "DL", "HR". */
+  state: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{2,3}$/, 'must be a two or three letter state code'),
+});
+export type SaveLocalityRequest = z.infer<typeof SaveLocalityRequest>;
+
+/**
  * Money crosses the wire as a decimal string, never as a JSON number.
  *
  * Commission is split and invoiced from these figures in week 7; doing that
@@ -192,6 +209,39 @@ export const RegisterDocumentRequest = z.object({
   originalName: z.string().min(1).max(255),
 });
 export type RegisterDocumentRequest = z.infer<typeof RegisterDocumentRequest>;
+
+/** FR-02 photographs. Smaller and narrower than documents on purpose. */
+export const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Enough for a listing gallery; past this the page is the problem, not the cap. */
+export const MAX_IMAGES_PER_PROPERTY = 12;
+
+export const RequestImageUploadRequest = z.object({
+  originalName: z.string().min(1).max(255),
+  mimeType: z.enum(ALLOWED_IMAGE_MIME_TYPES),
+});
+export type RequestImageUploadRequest = z.infer<typeof RequestImageUploadRequest>;
+
+export const RegisterImageRequest = z.object({
+  storageKey: z.string().min(1).max(400),
+  caption: z.string().max(200).optional(),
+});
+export type RegisterImageRequest = z.infer<typeof RegisterImageRequest>;
+
+export const PropertyImage = z.object({
+  id: z.string().uuid(),
+  /**
+   * A signed URL, valid for minutes rather than forever. Photographs of a
+   * listing that is not public yet are as private as its documents, so they
+   * are not served from a guessable address.
+   */
+  url: z.string(),
+  caption: z.string().nullable(),
+  isPrimary: z.boolean(),
+  sortOrder: z.number().int(),
+  createdAt: z.string(),
+});
+export type PropertyImage = z.infer<typeof PropertyImage>;
 
 export const SignedUrlResponse = z.object({
   url: z.string().url(),

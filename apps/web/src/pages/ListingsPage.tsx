@@ -2,9 +2,17 @@ import type { AuthUser, PropertyStatus, PropertySummary } from '@rebms/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { ListingDetail } from '../components/ListingDetail';
 import { NewListingForm } from '../components/NewListingForm';
-import { StatusBadge } from '../components/StatusBadge';
-import { Button, Card, ErrorNote } from '../components/ui';
-import { fetchProperties, formatPrice, STATUS_LABELS } from '../lib/properties';
+import { PropertyCard } from '../components/PropertyCard';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorNote,
+  SectionHeading,
+  Skeleton,
+  fieldClass,
+} from '../components/ui';
+import { fetchProperties, STATUS_LABELS } from '../lib/properties';
 
 type View = { name: 'list' } | { name: 'new' } | { name: 'detail'; id: string };
 
@@ -60,28 +68,30 @@ export function ListingsPage({ user }: { user: AuthUser }) {
 
   return (
     <Card>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          {user.role === 'OWNER' ? 'My listings' : 'Listings'}
-          {items && ` · ${total}`}
-        </h2>
-        <div className="flex items-center gap-3">
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value as PropertyStatus | '')}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-          >
-            {STATUS_FILTERS.map((value) => (
-              <option key={value || 'all'} value={value}>
-                {value ? STATUS_LABELS[value] : 'All statuses'}
-              </option>
-            ))}
-          </select>
-          {user.role === 'OWNER' && (
-            <Button onClick={() => setView({ name: 'new' })}>New listing</Button>
-          )}
-        </div>
-      </div>
+      <SectionHeading
+        action={
+          <div className="flex items-center gap-3">
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.target.value as PropertyStatus | '')}
+              className={fieldClass}
+              aria-label="Filter by status"
+            >
+              {STATUS_FILTERS.map((value) => (
+                <option key={value || 'all'} value={value}>
+                  {value ? STATUS_LABELS[value] : 'All statuses'}
+                </option>
+              ))}
+            </select>
+            {user.role === 'OWNER' && (
+              <Button onClick={() => setView({ name: 'new' })}>New listing</Button>
+            )}
+          </div>
+        }
+      >
+        {user.role === 'OWNER' ? 'My listings' : 'Listings'}
+        {items && ` · ${total.toLocaleString('en-IN')}`}
+      </SectionHeading>
 
       {error && (
         <div className="mt-4">
@@ -89,38 +99,42 @@ export function ListingsPage({ user }: { user: AuthUser }) {
         </div>
       )}
 
-      {items && items.length === 0 && (
-        <p className="mt-6 text-sm text-slate-500 dark:text-slate-400">
-          {user.role === 'OWNER'
-            ? 'No listings yet. Create one to get started.'
-            : 'Nothing matches that filter.'}
-        </p>
+      {!items && (
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          {[0, 1, 2, 3].map((key) => (
+            <Skeleton key={key} className="h-40" />
+          ))}
+        </div>
       )}
 
-      <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-        {items?.map((item) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              onClick={() => setView({ name: 'detail', id: item.id })}
-              className="flex w-full flex-wrap items-center justify-between gap-3 py-4 text-left hover:opacity-80"
-            >
-              <span className="min-w-0">
-                <span className="block truncate font-medium">{item.title}</span>
-                <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-400">
-                  {item.locality.name}, {item.locality.city}
-                  {item.bhk !== null && ` · ${item.bhk} BHK`}
-                  {item.carpetAreaSqft !== null && ` · ${item.carpetAreaSqft} sqft`}
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-4">
-                <span className="font-medium tabular-nums">{formatPrice(item.expectedPrice)}</span>
-                <StatusBadge status={item.status} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {items?.length === 0 && (
+        <div className="mt-5">
+          <EmptyState
+            title={user.role === 'OWNER' ? 'No listings yet' : 'Nothing matches that filter'}
+            action={
+              user.role === 'OWNER' ? (
+                <Button onClick={() => setView({ name: 'new' })}>Create your first listing</Button>
+              ) : undefined
+            }
+          >
+            {user.role === 'OWNER'
+              ? 'Add a property, attach the ownership proof, and send it for verification.'
+              : 'Try a different status, or clear the filter to see everything.'}
+          </EmptyState>
+        </div>
+      )}
+
+      {items && items.length > 0 && (
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          {items.map((item) => (
+            <PropertyCard
+              key={item.id}
+              property={item}
+              onOpen={() => setView({ name: 'detail', id: item.id })}
+            />
+          ))}
+        </div>
+      )}
     </Card>
   );
 }

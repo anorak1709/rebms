@@ -52,6 +52,13 @@ model User {
   notifications           Notification[]
   notificationPreferences NotificationPreference[]
   ownedProperties         Property[]               @relation("PropertyOwner")
+  requirements            Requirement[]            @relation("RequirementClient")
+  leadAssignmentsMade     LeadAssignment[]         @relation("LeadAssigner")
+  siteVisitsAsClient      SiteVisit[]              @relation("VisitClient")
+  siteVisitsProposed      SiteVisit[]              @relation("VisitProposer")
+  offersAsClient          Offer[]                  @relation("OfferClient")
+  offersPlaced            Offer[]                  @relation("OfferPlacer")
+  dealsAsClient           Deal[]                   @relation("DealClient")
   verifiedProperties      Property[]               @relation("PropertyVerifier")
   uploadedDocuments       PropertyDocument[]
   propertyStatusChanges   PropertyStatusHistory[]
@@ -84,7 +91,18 @@ model BrokerProfile {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  mandates PropertyMandate[]
+  commissionSlabId String?         @map("commission_slab_id") @db.Uuid
+  commissionSlab   CommissionSlab? @relation(fields: [commissionSlabId], references: [id], onDelete: SetNull)
+
+  mandates     PropertyMandate[]
+  territories  BrokerTerritory[]
+  categories   BrokerCategory[]
+  requirements Requirement[]
+  leads        LeadAssignment[]
+  siteVisits   SiteVisit[]
+  offers       Offer[]
+  deals        Deal[]
+  invoices     Invoice[]
 
   @@map("broker_profiles")
 }
@@ -145,6 +163,7 @@ enum NotificationEvent {
   ENQUIRY_RECEIVED
   LEAD_ASSIGNED
   VISIT_SCHEDULED
+  NEW_MATCHES
   VISIT_REMINDER
   OFFER_RECEIVED
   PAYMENT_RECORDED
@@ -216,7 +235,9 @@ model Locality {
   city  String
   state String
 
-  properties Property[]
+  properties            Property[]
+  brokerTerritories     BrokerTerritory[]
+  requirementLocalities RequirementLocality[]
 
   @@unique([city, name])
   @@index([state, city])
@@ -307,8 +328,8 @@ model Property {
   /// are the writable source of truth and `coordinates` is derived from them by
   /// a trigger (see the properties_geo migration). Spatial queries use the GiST
   /// index on `coordinates` through $queryRaw.
-  latitude    Decimal?                                  @db.Decimal(9, 6)
-  longitude   Decimal?                                  @db.Decimal(9, 6)
+  latitude    Decimal?                               @db.Decimal(9, 6)
+  longitude   Decimal?                               @db.Decimal(9, 6)
   coordinates Unsupported("geography(Point, 4326)")?
 
   /// RERA rules vary by state, so both the number and its issuing state are
@@ -320,21 +341,25 @@ model Property {
   mandateType MandateType    @default(NON_EXCLUSIVE) @map("mandate_type")
 
   /// FR-03 verification outcome.
-  verifiedAt        DateTime? @map("verified_at") @db.Timestamptz(6)
-  verifiedById      String?   @map("verified_by_id") @db.Uuid
-  verifiedBy        User?     @relation("PropertyVerifier", fields: [verifiedById], references: [id])
-  rejectionRemarks  String?   @map("rejection_remarks")
+  verifiedAt       DateTime? @map("verified_at") @db.Timestamptz(6)
+  verifiedById     String?   @map("verified_by_id") @db.Uuid
+  verifiedBy       User?     @relation("PropertyVerifier", fields: [verifiedById], references: [id])
+  rejectionRemarks String?   @map("rejection_remarks")
 
-  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
-  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz(6)
+  withdrawnAt    DateTime? @map("withdrawn_at") @db.Timestamptz(6)
   /// Drives the rule that a listing idle for 90 days is re-flagged for
   /// verification. Touched by the domain events, not by every read.
-  lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz(6)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   images        PropertyImage[]
+  matches       RequirementMatch[]
+  siteVisits    SiteVisit[]
+  offers        Offer[]
+  deals         Deal[]
   documents     PropertyDocument[]
   statusHistory PropertyStatusHistory[]
   mandates      PropertyMandate[]
@@ -437,4 +462,461 @@ model PropertyMandate {
   @@unique([propertyId, brokerProfileId, grantedAt])
   @@index([brokerProfileId, revokedAt])
   @@map("property_mandates")
+}
+
+// ---------------------------------------------------------------------------
+// FR-04 — broker onboarding, territory and commission configuration
+// ---------------------------------------------------------------------------
+
+/// Which localities a broker covers. Lead routing intersects this with the
+/// localities on a requirement.
+model BrokerTerritory {
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Cascade)
+  localityId      String        @map("locality_id") @db.Uuid
+  locality        Locality      @relation(fields: [localityId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([brokerProfileId, localityId])
+  @@index([localityId])
+  @@map("broker_territories")
+}
+
+/// Which property categories a broker handles. A commercial specialist should
+/// not be routed a 2 BHK enquiry.
+model BrokerCategory {
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Cascade)
+  propertyType    PropertyType  @map("property_type")
+
+  @@id([brokerProfileId, propertyType])
+  @@map("broker_categories")
+}
+
+/// FR-11 input. Brokerage is tiered by deal value, so the slab holds bands and
+/// the firm/broker split that applies to whatever the bands produce.
+model CommissionSlab {
+  id          String      @id @default(uuid()) @db.Uuid
+  name        String      @unique
+  listingType ListingType @map("listing_type")
+
+  /// Must total 100; enforced by a check constraint, not just by service code.
+  firmSharePercent   Decimal @map("firm_share_percent") @db.Decimal(5, 2)
+  brokerSharePercent Decimal @map("broker_share_percent") @db.Decimal(5, 2)
+
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  bands   CommissionBand[]
+  brokers BrokerProfile[]
+
+  @@map("commission_slabs")
+}
+
+/// One tier. `maxValue` null means "and above".
+model CommissionBand {
+  id     String         @id @default(uuid()) @db.Uuid
+  slabId String         @map("slab_id") @db.Uuid
+  slab   CommissionSlab @relation(fields: [slabId], references: [id], onDelete: Cascade)
+
+  minValue    Decimal  @map("min_value") @db.Decimal(14, 2)
+  maxValue    Decimal? @map("max_value") @db.Decimal(14, 2)
+  ratePercent Decimal  @map("rate_percent") @db.Decimal(5, 2)
+
+  @@unique([slabId, minValue])
+  @@map("commission_bands")
+}
+
+// ---------------------------------------------------------------------------
+// FR-05 — requirement capture and lead assignment
+// ---------------------------------------------------------------------------
+
+enum RequirementStatus {
+  NEW
+  ASSIGNED
+  IN_PROGRESS
+  CLOSED_WON
+  CLOSED_LOST
+  CANCELLED
+
+  @@map("requirement_status")
+}
+
+/// A client's brief. The unit of work a broker is assigned, and the thing
+/// FR-07 matches inventory against.
+model Requirement {
+  id       String @id @default(uuid()) @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  client   User   @relation("RequirementClient", fields: [clientId], references: [id], onDelete: Cascade)
+
+  listingType      ListingType       @map("listing_type")
+  propertyType     PropertyType?     @map("property_type")
+  bhkMin           Int?              @map("bhk_min")
+  bhkMax           Int?              @map("bhk_max")
+  budgetMin        Decimal?          @map("budget_min") @db.Decimal(14, 2)
+  budgetMax        Decimal           @map("budget_max") @db.Decimal(14, 2)
+  minAreaSqft      Int?              @map("min_area_sqft")
+  furnishing       Furnishing?
+  possessionStatus PossessionStatus? @map("possession_status")
+  /// The scope document is explicit that loan handling is out of scope and only
+  /// a flag is captured.
+  loanRequired     Boolean           @default(false) @map("loan_required")
+  notes            String?
+
+  status RequirementStatus @default(NEW)
+
+  /// Denormalised for routing and for the broker's own queue. The full history
+  /// of who held it lives in LeadAssignment.
+  assignedBrokerProfileId String?        @map("assigned_broker_profile_id") @db.Uuid
+  assignedBrokerProfile   BrokerProfile? @relation(fields: [assignedBrokerProfileId], references: [id], onDelete: Restrict)
+  assignedAt              DateTime?      @map("assigned_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  localities  RequirementLocality[]
+  assignments LeadAssignment[]
+  matches     RequirementMatch[]
+  siteVisits  SiteVisit[]
+  offers      Offer[]
+
+  @@index([status, assignedBrokerProfileId])
+  @@index([clientId])
+  @@map("requirements")
+}
+
+model RequirementLocality {
+  requirementId String      @map("requirement_id") @db.Uuid
+  requirement   Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  localityId    String      @map("locality_id") @db.Uuid
+  locality      Locality    @relation(fields: [localityId], references: [id], onDelete: Cascade)
+
+  @@id([requirementId, localityId])
+  @@index([localityId])
+  @@map("requirement_localities")
+}
+
+/// Who held this lead, when, and why it moved.
+///
+/// This is the evidence chain FR-11 settles commission against: "who introduced
+/// whom" is answered from here, not from the current assignment alone.
+model LeadAssignment {
+  id            String      @id @default(uuid()) @db.Uuid
+  requirementId String      @map("requirement_id") @db.Uuid
+  requirement   Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Cascade)
+
+  /// AUTO when the routing rule chose, MANUAL when an administrator did.
+  assignedBy     LeadAssignmentSource @default(AUTO) @map("assigned_by")
+  assignedById   String?              @map("assigned_by_id") @db.Uuid
+  assignedByUser User?                @relation("LeadAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  /// Why the rule picked this broker, or the administrator's stated reason.
+  reason         String?
+
+  assignedAt   DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  unassignedAt DateTime? @map("unassigned_at") @db.Timestamptz(6)
+
+  @@index([requirementId, assignedAt])
+  @@index([brokerProfileId, unassignedAt])
+  @@map("lead_assignments")
+}
+
+enum LeadAssignmentSource {
+  AUTO
+  MANUAL
+
+  @@map("lead_assignment_source")
+}
+
+// ---------------------------------------------------------------------------
+// FR-07 — requirement/inventory matching
+// ---------------------------------------------------------------------------
+
+/// A listing the engine considers a fit for a requirement.
+///
+/// Persisted rather than computed on read, so "notify the broker of *new*
+/// matches" has something to compare against — without a stored row there is no
+/// way to tell a new match from one already seen.
+model RequirementMatch {
+  id            String      @id @default(uuid()) @db.Uuid
+  requirementId String      @map("requirement_id") @db.Uuid
+  requirement   Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  propertyId    String      @map("property_id") @db.Uuid
+  property      Property    @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  /// 0-100. Hard filters decide membership; the score only orders the set.
+  score   Int
+  /// Why it matched, for the broker to skim.
+  reasons String[]
+
+  notifiedAt  DateTime? @map("notified_at") @db.Timestamptz(6)
+  dismissedAt DateTime? @map("dismissed_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([requirementId, propertyId])
+  @@index([requirementId, score])
+  @@map("requirement_matches")
+}
+
+// ---------------------------------------------------------------------------
+// FR-08 — site visits
+// ---------------------------------------------------------------------------
+
+enum VisitStatus {
+  PROPOSED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+
+  @@map("visit_status")
+}
+
+/// How interested the client was afterwards. Feeds the lead-to-visit and
+/// visit-to-deal ratios in FR-13.
+enum InterestLevel {
+  HOT
+  WARM
+  COLD
+
+  @@map("interest_level")
+}
+
+model SiteVisit {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  /// Optional: a visit can come from a walk-in rather than a stored brief.
+  requirementId String?      @map("requirement_id") @db.Uuid
+  requirement   Requirement? @relation(fields: [requirementId], references: [id], onDelete: SetNull)
+
+  clientId String @map("client_id") @db.Uuid
+  client   User   @relation("VisitClient", fields: [clientId], references: [id], onDelete: Restrict)
+
+  /// The broker who arranged it. This is the "who introduced whom" record that
+  /// FR-11 settles commission against, so it is required and never nulled.
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Restrict)
+
+  scheduledAt DateTime    @map("scheduled_at") @db.Timestamptz(6)
+  status      VisitStatus @default(PROPOSED)
+
+  proposedById String @map("proposed_by_id") @db.Uuid
+  proposedBy   User   @relation("VisitProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+
+  confirmedAt     DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  cancelledAt     DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  /// Set when a visit is moved; points at the visit that replaced it.
+  rescheduledToId String?   @unique @map("rescheduled_to_id") @db.Uuid
+
+  /// FR-08: post-visit feedback and interest level.
+  completedAt   DateTime?      @map("completed_at") @db.Timestamptz(6)
+  interestLevel InterestLevel? @map("interest_level")
+  feedback      String?
+
+  notes     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([brokerProfileId, scheduledAt])
+  @@index([clientId, scheduledAt])
+  @@index([propertyId, status])
+  @@map("site_visits")
+}
+
+// ---------------------------------------------------------------------------
+// FR-09 — offers and negotiation
+// ---------------------------------------------------------------------------
+
+enum OfferStatus {
+  PENDING
+  COUNTERED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+
+  @@map("offer_status")
+}
+
+/// Who put this number on the table.
+enum OfferParty {
+  CLIENT
+  OWNER
+
+  @@map("offer_party")
+}
+
+/// One number in a negotiation.
+///
+/// A counter-offer is a new row pointing at the one it answers, never an edit:
+/// FR-09 asks for the full history with timestamps and the acting party, and an
+/// updated row destroys exactly that.
+model Offer {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  requirementId String?      @map("requirement_id") @db.Uuid
+  requirement   Requirement? @relation(fields: [requirementId], references: [id], onDelete: SetNull)
+
+  clientId String @map("client_id") @db.Uuid
+  client   User   @relation("OfferClient", fields: [clientId], references: [id], onDelete: Restrict)
+
+  /// The broker of record for this negotiation — the FR-11 commission link.
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Restrict)
+
+  amount  Decimal     @db.Decimal(14, 2)
+  party   OfferParty
+  status  OfferStatus @default(PENDING)
+  message String?
+
+  /// The offer this one answers. Null for the opening offer.
+  parentOfferId String? @unique @map("parent_offer_id") @db.Uuid
+  parentOffer   Offer?  @relation("OfferChain", fields: [parentOfferId], references: [id], onDelete: Restrict)
+  counterOffer  Offer?  @relation("OfferChain")
+
+  placedById String @map("placed_by_id") @db.Uuid
+  placedBy   User   @relation("OfferPlacer", fields: [placedById], references: [id], onDelete: Restrict)
+
+  respondedAt DateTime? @map("responded_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deal Deal?
+
+  @@index([propertyId, createdAt])
+  @@index([clientId, status])
+  @@map("offers")
+}
+
+// ---------------------------------------------------------------------------
+// FR-10 — deal closure and agreements
+// ---------------------------------------------------------------------------
+
+enum DealStatus {
+  TOKEN_RECEIVED
+  AGREEMENT_GENERATED
+  ACKNOWLEDGED
+  COMPLETED
+  CANCELLED
+
+  @@map("deal_status")
+}
+
+/// A configurable agreement template. Placeholders are {{dotted.paths}}.
+model AgreementTemplate {
+  id          String      @id @default(uuid()) @db.Uuid
+  name        String      @unique
+  listingType ListingType @map("listing_type")
+  /// HTML with {{placeholders}}. Rendered to an immutable snapshot per deal.
+  body        String
+  isActive    Boolean     @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  deals Deal[]
+
+  @@map("agreement_templates")
+}
+
+model Deal {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+
+  /// The accepted offer is the price of record; one deal per offer.
+  offerId String @unique @map("offer_id") @db.Uuid
+  offer   Offer  @relation(fields: [offerId], references: [id], onDelete: Restrict)
+
+  clientId String @map("client_id") @db.Uuid
+  client   User   @relation("DealClient", fields: [clientId], references: [id], onDelete: Restrict)
+
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Restrict)
+
+  /// FR-10: booking/token amount.
+  tokenAmount  Decimal  @map("token_amount") @db.Decimal(14, 2)
+  tokenPaidAt  DateTime @map("token_paid_at") @db.Timestamptz(6)
+  agreedAmount Decimal  @map("agreed_amount") @db.Decimal(14, 2)
+
+  status DealStatus @default(TOKEN_RECEIVED)
+
+  templateId           String?            @map("template_id") @db.Uuid
+  template             AgreementTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  /// Rendered agreement, snapshotted at generation time. Editing the template
+  /// afterwards must not change what the parties actually signed.
+  agreementHtml        String?            @map("agreement_html")
+  agreementGeneratedAt DateTime?          @map("agreement_generated_at") @db.Timestamptz(6)
+
+  /// FR-10 digital acknowledgement, one per side.
+  clientAcknowledgedAt DateTime? @map("client_acknowledged_at") @db.Timestamptz(6)
+  ownerAcknowledgedAt  DateTime? @map("owner_acknowledged_at") @db.Timestamptz(6)
+
+  invoice Invoice?
+
+  closedAt  DateTime? @map("closed_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([brokerProfileId, status])
+  @@map("deals")
+}
+
+// ---------------------------------------------------------------------------
+// FR-11 — commission and invoicing
+// ---------------------------------------------------------------------------
+
+enum InvoiceStatus {
+  ISSUED
+  PAID
+  OVERDUE
+  DISPUTED
+  CANCELLED
+
+  @@map("invoice_status")
+}
+
+/// Brokerage raised against a closed deal.
+///
+/// The computed figures are stored, not recomputed on read: a slab edited next
+/// quarter must not silently restate an invoice that has already been paid.
+model Invoice {
+  id     String @id @default(uuid()) @db.Uuid
+  number String @unique
+  dealId String @unique @map("deal_id") @db.Uuid
+  deal   Deal   @relation(fields: [dealId], references: [id], onDelete: Restrict)
+
+  brokerProfileId String        @map("broker_profile_id") @db.Uuid
+  brokerProfile   BrokerProfile @relation(fields: [brokerProfileId], references: [id], onDelete: Restrict)
+
+  /// The slab and band that produced these numbers, recorded for the dispute.
+  slabId          String? @map("slab_id") @db.Uuid
+  slabName        String? @map("slab_name")
+  rateBasisPoints Int     @map("rate_basis_points")
+
+  dealValue       Decimal @map("deal_value") @db.Decimal(14, 2)
+  totalCommission Decimal @map("total_commission") @db.Decimal(14, 2)
+  firmShare       Decimal @map("firm_share") @db.Decimal(14, 2)
+  brokerShare     Decimal @map("broker_share") @db.Decimal(14, 2)
+
+  status InvoiceStatus @default(ISSUED)
+
+  issuedAt         DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  dueAt            DateTime  @map("due_at") @db.Timestamptz(6)
+  paidAt           DateTime? @map("paid_at") @db.Timestamptz(6)
+  paymentReference String?   @map("payment_reference")
+  disputeReason    String?   @map("dispute_reason")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([brokerProfileId, status])
+  @@index([issuedAt])
+  @@map("invoices")
 }

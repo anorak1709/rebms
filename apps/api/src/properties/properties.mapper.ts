@@ -1,4 +1,5 @@
 import type { Prisma } from '@rebms/db';
+import { isPubliclySearchable } from '../domain/property-status';
 import type {
   PropertyDetail,
   PropertyDocumentSummary,
@@ -42,8 +43,15 @@ export function toSummary(property: PropertyWithSummaryRelations): PropertySumma
       city: property.locality.city,
       state: property.locality.state,
     },
-    // Images are served through signed URLs, minted per request by the caller.
-    primaryImageUrl: primary ? primary.storageKey : null,
+    // The cover shot, addressed by id rather than by bucket key: the URL has
+    // to survive a bucket migration, and a storage key is not something a
+    // browser can load. Only for listings the public may see — a draft's
+    // photographs are as private as its documents, and the card falls back to
+    // its placeholder rather than pointing at an image nobody may fetch.
+    primaryImageUrl:
+      primary && isPubliclySearchable(property.status)
+        ? `/api/properties/${property.id}/images/${primary.id}/raw`
+        : null,
     updatedAt: property.updatedAt.toISOString(),
   };
 }

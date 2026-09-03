@@ -108,3 +108,19 @@ export async function apiSend<S extends ZodTypeAny>(
 export async function apiVoid(path: string, options: RequestOptions): Promise<void> {
   await request(path, options);
 }
+
+/**
+ * Authenticated fetch for the endpoints that do not return JSON — the CSV
+ * exports and the rendered agreement. They carry a bearer token, so they
+ * cannot simply be an `<a href>`.
+ */
+export async function apiBlob(path: string): Promise<Blob> {
+  const token = tokenStore.get();
+  const response = await fetch(`/api${path}`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, response.statusText);
+  }
+  return response.blob();
+}

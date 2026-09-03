@@ -24,6 +24,36 @@ export const DevTokenResponse = z.object({
 });
 export type DevTokenResponse = z.infer<typeof DevTokenResponse>;
 
+/**
+ * Completes a hosted sign-up: the caller already holds a verified access token
+ * from the identity provider, and this attaches an application account to it.
+ *
+ * The email is taken from the token, never from this body — a client that
+ * could name its own address could claim someone else's account. ADMIN is
+ * absent from the role list for the same reason: administrators are
+ * provisioned by administrators.
+ */
+export const RegisterRequest = z
+  .object({
+    fullName: z.string().trim().min(2).max(120),
+    role: z.enum(['OWNER', 'BROKER', 'CLIENT']),
+    phone: z.string().trim().min(8).max(20).optional(),
+    /** FR-04: a broker is registered against a RERA licence from the start. */
+    licenceNumber: z.string().trim().min(3).max(60).optional(),
+    licenceState: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{2,3}$/)
+      .optional(),
+    firmName: z.string().trim().max(160).optional(),
+  })
+  .refine((body) => body.role !== 'BROKER' || (body.licenceNumber && body.licenceState), {
+    message: 'A broker needs a RERA licence number and the state that issued it',
+    path: ['licenceNumber'],
+  });
+export type RegisterRequest = z.infer<typeof RegisterRequest>;
+
 export const UpdateUserStatusRequest = z.object({ isActive: z.boolean() });
 export type UpdateUserStatusRequest = z.infer<typeof UpdateUserStatusRequest>;
 

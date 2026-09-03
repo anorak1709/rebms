@@ -20,6 +20,8 @@
     "@aws-sdk/s3-request-presigner": "^3.1121.0",
     "@casl/ability": "^6.8.1",
     "@casl/prisma": "^1",
+    "@fastify/helmet": "^13.1.1",
+    "@fastify/rate-limit": "^11.2.0",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.0",
     "@nestjs/core": "^11.0.1",
