@@ -1,8 +1,18 @@
+import { motion } from 'framer-motion';
+import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../auth/useAuth';
 import { LANGUAGES, useI18n } from '../i18n';
 import { hostedAuth } from '../lib/supabase';
-import { Button, ErrorNote, Field, RoleBadge, fieldClass } from '../components/ui';
+import {
+  AnimatedNumber,
+  Button,
+  ErrorNote,
+  Field,
+  RoleBadge,
+  fieldClass,
+} from '../components/ui';
+import { SPRING, listContainer, listItem } from '../lib/motion';
 
 /** The seeded accounts, so the local demo does not require remembering addresses. */
 const DEMO_ACCOUNTS = [
@@ -15,7 +25,7 @@ const DEMO_ACCOUNTS = [
 function Shell({ children }: { children: React.ReactNode }) {
   const { t, language, setLanguage } = useI18n();
   return (
-    <main className="grid min-h-dvh lg:grid-cols-2">
+    <main className="grid min-h-dvh lg:grid-cols-[1fr_1.1fr]">
       <div className="relative flex flex-col justify-center px-6 py-12 sm:px-12">
         <label className="absolute right-6 top-6">
           <span className="sr-only">{t('common.language')}</span>
@@ -31,27 +41,67 @@ function Shell({ children }: { children: React.ReactNode }) {
             ))}
           </select>
         </label>
-        <div className="mx-auto w-full max-w-sm">{children}</div>
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={SPRING}
+          className="mx-auto w-full max-w-sm"
+        >
+          {children}
+        </motion.div>
       </div>
 
-      {/* A property portal should look like one before you are let in. */}
-      <aside className="relative hidden overflow-hidden bg-emerald-900 lg:block">
+      {/* The brand panel. Drifting aurora over the gradient, so the first
+          screen of the product is the one that states the identity. */}
+      <aside className="brand-gradient relative hidden overflow-hidden lg:block">
         <div
           aria-hidden="true"
-          className="absolute inset-0 opacity-25"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 20% 20%, #74c5a4 0, transparent 45%), radial-gradient(circle at 80% 70%, #0f7a5c 0, transparent 50%)',
-          }}
+          className="animate-aurora absolute -left-24 top-1/4 h-96 w-96 rounded-full bg-cyan-300/30 blur-3xl"
         />
-        <div className="relative flex h-full flex-col justify-end gap-4 p-12 text-emerald-50">
-          <p className="font-mono text-xs uppercase tracking-[0.2em] text-emerald-300">
+        <div
+          aria-hidden="true"
+          className="animate-aurora absolute -bottom-24 right-0 h-96 w-96 rounded-full bg-fuchsia-400/30 blur-3xl [animation-delay:-9s]"
+        />
+        <div className="relative flex h-full flex-col justify-between p-14 text-white">
+          <p className="flex items-center gap-2.5 font-mono text-2xs uppercase tracking-widest text-white/70">
+            <span className="grid h-7 w-7 place-items-center rounded-md bg-white/15 font-display text-xs font-extrabold backdrop-blur">
+              R
+            </span>
             Real estate cum broker management
           </p>
-          <p className="max-w-md text-2xl font-bold leading-snug tracking-tight">
-            {t('auth.pitch')}
-          </p>
-          <p className="max-w-md text-sm text-emerald-200">{t('auth.subPitch')}</p>
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ ...SPRING, delay: 0.1 }}
+            className="flex flex-col gap-5"
+          >
+            <h2 className="max-w-lg font-display text-4xl font-extrabold leading-[1.1] tracking-tight">
+              {t('auth.pitch')}
+            </h2>
+            <p className="max-w-md text-sm leading-relaxed text-white/75">{t('auth.subPitch')}</p>
+          </motion.div>
+          <motion.dl
+            variants={listContainer}
+            initial="hidden"
+            animate="show"
+            className="grid grid-cols-3 gap-6 border-t border-white/20 pt-8"
+          >
+            {[
+              [122193, 'listings indexed', (v: number) => v.toLocaleString('en-IN')],
+              [49, 'search p95', (v: number) => `${Math.round(v)} ms`],
+              [14, 'requirements', (v: number) => String(Math.round(v))],
+            ].map(([value, label, format]) => (
+              <motion.div key={label as string} variants={listItem}>
+                <dt className="font-display text-2xl font-extrabold tracking-tight">
+                  <AnimatedNumber
+                    value={value as number}
+                    format={format as (value: number) => string}
+                  />
+                </dt>
+                <dd className="mt-1 text-2xs text-white/65">{label as string}</dd>
+              </motion.div>
+            ))}
+          </motion.dl>
         </div>
       </aside>
     </main>
@@ -79,8 +129,8 @@ function DemoSignIn() {
 
   return (
     <>
-      <h1 className="text-2xl font-extrabold tracking-tight">{t('auth.signIn')}</h1>
-      <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+      <h1 className="font-display text-4xl font-extrabold tracking-tight">{t('auth.signIn')}</h1>
+      <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
         No identity provider is configured, so this build issues its own tokens. Pick a seeded
         account.
       </p>
@@ -102,21 +152,30 @@ function DemoSignIn() {
           />
         </Field>
         {error && <ErrorNote message={error} />}
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy} icon={ArrowRight} className="w-full">
           {busy ? 'Signing in…' : t('auth.signIn')}
         </Button>
       </form>
 
       <div className="mt-10">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <h2 className="text-2xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Seeded accounts
         </h2>
-        <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+        <motion.ul
+          variants={listContainer}
+          initial="hidden"
+          animate="show"
+          className="mt-3 flex flex-col gap-1.5"
+        >
           {DEMO_ACCOUNTS.map((account) => (
-            <li key={account.email} className="flex items-center justify-between gap-3 py-2">
-              <span className="flex items-center gap-3">
+            <motion.li
+              key={account.email}
+              variants={listItem}
+              className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-3 py-2.5 shadow-soft transition-all hover:border-emerald-300 hover:shadow-lift dark:border-slate-800 dark:bg-slate-900"
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
                 <RoleBadge role={account.role} />
-                <span className="font-mono text-xs text-slate-600 dark:text-slate-400">
+                <span className="truncate font-mono text-2xs text-slate-600 dark:text-slate-400">
                   {account.email}
                 </span>
               </span>
@@ -128,9 +187,9 @@ function DemoSignIn() {
               >
                 Use
               </Button>
-            </li>
+            </motion.li>
           ))}
-        </ul>
+        </motion.ul>
       </div>
     </>
   );
@@ -151,7 +210,7 @@ function HostedSignIn() {
   if (awaitingEmail) {
     return (
       <>
-        <h1 className="text-2xl font-extrabold tracking-tight">Confirm your email</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Confirm your email</h1>
         <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
           We sent a link to{' '}
           <span className="font-semibold text-slate-800 dark:text-slate-200">{email}</span>. Open it
@@ -192,7 +251,7 @@ function HostedSignIn() {
 
   return (
     <>
-      <h1 className="text-2xl font-extrabold tracking-tight">
+      <h1 className="text-2xl font-semibold tracking-tight">
         {mode === 'in' ? t('auth.signIn') : t('auth.createAccount')}
       </h1>
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">

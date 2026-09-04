@@ -172,7 +172,7 @@ export function PropertyMap({
             radiusMetres: Math.min(Math.max(radius, 200), 200_000),
           });
         }}
-        className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300"
+        className="absolute left-1/2 top-3 -translate-x-1/2 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-2xs font-medium text-slate-900 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       >
         Search this area
       </button>

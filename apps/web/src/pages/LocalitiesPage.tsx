@@ -132,7 +132,7 @@ export function LocalitiesPage() {
         <div className="mt-4 flex flex-col gap-6">
           {[...byCity.entries()].map(([city, entries]) => (
             <div key={city}>
-              <h3 className="text-sm font-bold">
+              <h3 className="text-sm font-semibold">
                 {city}
                 <span className="ml-2 font-mono text-xs font-normal text-slate-500 dark:text-slate-400">
                   {entries[0]?.state}

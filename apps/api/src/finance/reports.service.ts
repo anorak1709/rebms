@@ -55,6 +55,26 @@ export class ReportsService {
       where: { createdAt: within, siteVisits: { some: {} } },
     });
 
+    // The same shape for visit-to-deal, and for the same reason. Dividing
+    // closed deals by completed visits reads as a rate but is not one: a deal
+    // can close without a viewing ever being recorded, and the figure then
+    // goes over 100%, which is how it was found. The numerator has to be a
+    // subset of the denominator — completed visits that led to a closure.
+    const visitsWithDeal =
+      z.array(z.object({ count: z.number().int() })).parse(
+        await this.prisma.client.$queryRaw`
+          SELECT COUNT(*)::int AS count
+          FROM site_visits sv
+          WHERE sv.status = 'COMPLETED'
+            AND sv.created_at BETWEEN ${from} AND ${to}
+            AND EXISTS (
+              SELECT 1 FROM deals d
+              WHERE d.property_id = sv.property_id
+                AND d.client_id = sv.client_id
+                AND d.status = 'COMPLETED'
+            )`,
+      )[0]?.count ?? 0;
+
     const [billed, collected] = await Promise.all([
       this.prisma.client.invoice.aggregate({
         where: { issuedAt: within, status: { not: 'CANCELLED' } },
@@ -85,7 +105,7 @@ export class ReportsService {
       commissionBilled: money(billed._sum.totalCommission),
       commissionCollected: money(collected._sum.totalCommission),
       leadToVisitRatio: ratio(leadsWithVisit, leads),
-      visitToDealRatio: ratio(deals.length, visitsCompleted),
+      visitToDealRatio: ratio(visitsWithDeal, visitsCompleted),
       averageDaysToClose:
         daysToClose.length === 0
           ? null
@@ -113,7 +133,12 @@ export class ReportsService {
              ELSE ROUND(COUNT(DISTINCT sv.requirement_id)::numeric
                         / COUNT(DISTINCT r.id), 3)::float8 END AS "leadToVisitRatio",
         CASE WHEN COUNT(DISTINCT sv.id) FILTER (WHERE sv.status = 'COMPLETED') = 0 THEN NULL
-             ELSE ROUND(COUNT(DISTINCT d.id)::numeric
+             ELSE ROUND(COUNT(DISTINCT sv.id) FILTER (
+                          WHERE sv.status = 'COMPLETED' AND EXISTS (
+                            SELECT 1 FROM deals d2
+                            WHERE d2.property_id = sv.property_id
+                              AND d2.client_id = sv.client_id
+                              AND d2.status = 'COMPLETED'))::numeric
                         / COUNT(DISTINCT sv.id) FILTER (WHERE sv.status = 'COMPLETED'), 3)::float8 END AS "visitToDealRatio"
       FROM broker_profiles bp
       JOIN users u ON u.id = bp.user_id

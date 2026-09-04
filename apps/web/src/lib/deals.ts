@@ -1,5 +1,6 @@
 import { Deal, Offer, type DealStatus, type OfferAction, type OfferStatus } from '@rebms/shared';
 import { z } from 'zod';
+import type { Tone } from '../components/ui';
 import { apiBlob, apiGet, apiSend } from './api';
 
 const OfferList = z.array(Offer);
@@ -56,12 +57,12 @@ export const OFFER_LABELS: Record<OfferStatus, string> = {
   WITHDRAWN: 'Withdrawn',
 };
 
-export const OFFER_STYLES: Record<OfferStatus, string> = {
-  PENDING: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  COUNTERED: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
-  ACCEPTED: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-  REJECTED: 'bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
-  WITHDRAWN: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+export const OFFER_TONES: Record<OfferStatus, Tone> = {
+  PENDING: 'pending',
+  COUNTERED: 'neutral',
+  ACCEPTED: 'positive',
+  REJECTED: 'negative',
+  WITHDRAWN: 'neutral',
 };
 
 export const OFFER_ACTION_LABELS: Record<OfferAction, string> = {
@@ -79,10 +80,10 @@ export const DEAL_LABELS: Record<DealStatus, string> = {
   CANCELLED: 'Cancelled',
 };
 
-export const DEAL_STYLES: Record<DealStatus, string> = {
-  TOKEN_RECEIVED: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  AGREEMENT_GENERATED: 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
-  ACKNOWLEDGED: 'bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-300',
-  COMPLETED: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900',
-  CANCELLED: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+export const DEAL_TONES: Record<DealStatus, Tone> = {
+  TOKEN_RECEIVED: 'pending',
+  AGREEMENT_GENERATED: 'active',
+  ACKNOWLEDGED: 'active',
+  COMPLETED: 'positive',
+  CANCELLED: 'neutral',
 };

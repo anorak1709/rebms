@@ -5,11 +5,13 @@ so that every enquiry, site visit and negotiation is traceable to a specific
 broker. That evidence chain is the point: commission disputes exist because
 nobody can prove who introduced whom.
 
-> **Status: week 4 — API complete.** Broker onboarding, territory and commission
-> configuration, requirement capture and rule-based lead routing all work end to
-> end. Search from week 3 answers in **64 ms at p95** over 100,002 listings
-> ([benchmarks](docs/benchmarks.md)). The broker and lead UI is next.
-> See [the roadmap](#roadmap).
+> **Status: all eight build weeks complete.** Every requirement has an API and
+> an interface: listings and verification, search over 1,30,002 records
+> answering in **49 ms at p95** ([benchmarks](docs/benchmarks.md)), lead
+> routing, matching, site visits, negotiation, bookings, commission, invoicing
+> and reporting — plus the operational pass in week 8. Four requirements are
+> marked partial rather than done, and each is named in
+> [the roadmap](#roadmap).
 
 ## Quick start
 
@@ -146,6 +148,16 @@ answer with a generic message; a 4xx logs one line and answers with the reason.
 tested since week 2 with nothing running it. A nightly sweep at 02:15 IST now
 flags idle listings, records the change against a null actor — the clock did it,
 not a person — de-indexes them immediately, and notifies the owner.
+
+## Reading the project
+
+| Document                                       | What it answers                                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| [docs/decisions.md](docs/decisions.md)         | Every decision, why it was taken, what was rejected, and what it costs      |
+| [docs/flow.md](docs/flow.md)                   | How a request executes, and how a property moves from draft to paid invoice |
+| [docs/adr/](docs/adr/)                         | Long form for the decisions that would be expensive to reverse              |
+| [docs/benchmarks.md](docs/benchmarks.md)       | The performance NFR, measured, with the caveats kept in                     |
+| [docs/design/linear.md](docs/design/linear.md) | The design language the interface is built to                               |
 
 ## Known limitations
 

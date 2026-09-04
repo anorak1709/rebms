@@ -1,4 +1,5 @@
 import type { AuthUser, PropertyStatus, PropertySummary } from '@rebms/shared';
+import { motion } from 'framer-motion';
 import { useCallback, useEffect, useState } from 'react';
 import { ListingDetail } from '../components/ListingDetail';
 import { NewListingForm } from '../components/NewListingForm';
@@ -12,6 +13,7 @@ import {
   Skeleton,
   fieldClass,
 } from '../components/ui';
+import { listContainer } from '../lib/motion';
 import { fetchProperties, STATUS_LABELS } from '../lib/properties';
 
 type View = { name: 'list' } | { name: 'new' } | { name: 'detail'; id: string };
@@ -125,7 +127,12 @@ export function ListingsPage({ user }: { user: AuthUser }) {
       )}
 
       {items && items.length > 0 && (
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <motion.div
+          variants={listContainer}
+          initial="hidden"
+          animate="show"
+          className="mt-5 grid gap-4 sm:grid-cols-2"
+        >
           {items.map((item) => (
             <PropertyCard
               key={item.id}
@@ -133,7 +140,7 @@ export function ListingsPage({ user }: { user: AuthUser }) {
               onOpen={() => setView({ name: 'detail', id: item.id })}
             />
           ))}
-        </div>
+        </motion.div>
       )}
     </Card>
   );

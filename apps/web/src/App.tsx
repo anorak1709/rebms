@@ -1,3 +1,4 @@
+import { MotionConfig } from 'framer-motion';
 import { Suspense, lazy, useState } from 'react';
 import { AuthProvider, useAuth } from './auth/useAuth';
 import { I18nProvider } from './i18n';
@@ -79,10 +80,12 @@ function Routes() {
 
 export default function App() {
   return (
-    <I18nProvider>
-      <AuthProvider>
-        <Routes />
-      </AuthProvider>
-    </I18nProvider>
+    <MotionConfig reducedMotion="user">
+      <I18nProvider>
+        <AuthProvider>
+          <Routes />
+        </AuthProvider>
+      </I18nProvider>
+    </MotionConfig>
   );
 }

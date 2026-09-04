@@ -37,7 +37,7 @@ export function OffersPanel({ user }: { user: AuthUser }) {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
           Negotiations
         </h2>
         <label className="flex items-center gap-2 text-sm">

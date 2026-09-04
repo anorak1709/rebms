@@ -51,7 +51,7 @@ export function UsersPage() {
   return (
     <div className="space-y-6">
       <Card>
-        <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
           Users
         </h2>
         {error && (
@@ -122,7 +122,7 @@ export function UsersPage() {
       {audit && (
         <Card>
           <div className="flex items-center justify-between gap-4">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
               Audit trail
             </h2>
             <Button variant="ghost" onClick={() => setAudit(null)}>

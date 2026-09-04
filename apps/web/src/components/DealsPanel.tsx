@@ -1,16 +1,18 @@
 import type { AuthUser, Deal } from '@rebms/shared';
+import { motion } from 'framer-motion';
 import { useCallback, useEffect, useState } from 'react';
 import {
   acknowledgeDeal,
   completeDeal,
   fetchDeals,
   DEAL_LABELS,
-  DEAL_STYLES,
+  DEAL_TONES,
   generateAgreement,
   openAgreement,
 } from '../lib/deals';
+import { listContainer, listItem } from '../lib/motion';
 import { formatPrice } from '../lib/properties';
-import { Button, ErrorNote } from './ui';
+import { Button, ErrorNote, StatusChip } from './ui';
 
 function Ack({ label, at }: { label: string; at: string | null }) {
   return (
@@ -99,7 +101,7 @@ export function DealsPanel({ user }: { user: AuthUser }) {
 
   return (
     <div>
-      <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
         Bookings{deals && ` · ${deals.length}`}
       </h2>
 
@@ -115,25 +117,28 @@ export function DealsPanel({ user }: { user: AuthUser }) {
         </p>
       )}
 
-      <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+      <motion.ul
+        variants={listContainer}
+        initial="hidden"
+        animate="show"
+        className="mt-2 divide-y divide-slate-100 dark:divide-slate-800"
+      >
         {deals?.map((deal) => (
-          <li key={deal.id} className="py-4">
+          <motion.li key={deal.id} variants={listItem} className="py-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="font-medium">{deal.propertyTitle}</p>
-                <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+                <p className="text-sm font-bold">{deal.propertyTitle}</p>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                   {deal.clientName} · {deal.brokerName}
                 </p>
               </div>
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${DEAL_STYLES[deal.status]}`}
-              >
-                {DEAL_LABELS[deal.status]}
-              </span>
+              <StatusChip label={DEAL_LABELS[deal.status]} tone={DEAL_TONES[deal.status]} />
             </div>
 
-            <p className="mt-2 text-sm">
-              <span className="text-xl font-semibold">{formatPrice(deal.agreedAmount)}</span>
+            <p className="mt-2.5 text-xs">
+              <span className="tnum font-display text-2xl font-extrabold tracking-tight">
+                {formatPrice(deal.agreedAmount)}
+              </span>
               <span className="ml-2 text-slate-600 dark:text-slate-400">
                 token {formatPrice(deal.tokenAmount)} paid{' '}
                 {new Date(deal.tokenPaidAt).toLocaleDateString()}
@@ -151,9 +156,9 @@ export function DealsPanel({ user }: { user: AuthUser }) {
             )}
 
             <DealActions deal={deal} user={user} onChanged={() => void load()} />
-          </li>
+          </motion.li>
         ))}
-      </ul>
+      </motion.ul>
     </div>
   );
 }

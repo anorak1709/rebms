@@ -75,7 +75,7 @@ export function SettingsPage({ user }: { user: AuthUser }) {
       <Card>
         <SectionHeading>Account</SectionHeading>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <span className="text-lg font-bold">{user.fullName}</span>
+          <span className="text-lg font-semibold">{user.fullName}</span>
           <RoleBadge role={user.role} />
         </div>
         <dl className="mt-4 grid gap-4 sm:grid-cols-2">

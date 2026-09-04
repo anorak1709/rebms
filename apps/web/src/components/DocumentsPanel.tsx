@@ -60,7 +60,7 @@ export function DocumentsPanel({
 
   return (
     <div>
-      <h3 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <h3 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
         Documents
       </h3>
 

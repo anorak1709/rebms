@@ -34,7 +34,7 @@ export function RegisterPage({ email }: { email: string }) {
       <p className="font-mono text-xs uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
         One step left
       </p>
-      <h1 className="mt-2 text-2xl font-extrabold tracking-tight">Finish setting up</h1>
+      <h1 className="mt-2 text-2xl font-semibold tracking-tight">Finish setting up</h1>
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
         <span className="font-semibold text-slate-800 dark:text-slate-200">{email}</span> is
         verified. Tell us how you will be using REBMS.
@@ -68,7 +68,7 @@ export function RegisterPage({ email }: { email: string }) {
           {ROLES.map((option) => (
             <label
               key={option.id}
-              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
+              className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
                 role === option.id
                   ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50'
                   : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900'
@@ -101,7 +101,7 @@ export function RegisterPage({ email }: { email: string }) {
         </Field>
 
         {role === 'BROKER' && (
-          <div className="flex flex-col gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+          <div className="flex flex-col gap-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               An administrator confirms your RERA licence before any lead is routed to you.
             </p>

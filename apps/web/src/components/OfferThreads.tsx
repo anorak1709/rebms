@@ -1,14 +1,16 @@
 import type { AuthUser, Offer, OfferAction } from '@rebms/shared';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useState } from 'react';
 import {
   OFFER_ACTION_LABELS,
   OFFER_LABELS,
-  OFFER_STYLES,
+  OFFER_TONES,
   recordDeal,
   respondToOffer,
 } from '../lib/deals';
+import { listContainer, listItem, panelVariants } from '../lib/motion';
 import { formatPrice } from '../lib/properties';
-import { Button, ErrorNote, fieldClass } from './ui';
+import { Button, ErrorNote, StatusChip, fieldClass } from './ui';
 
 /**
  * Offers form chains: a counter is a new offer pointing at the one it answers,
@@ -39,11 +41,7 @@ function threadsOf(offers: Offer[]): Thread[] {
 }
 
 function StatusPill({ offer }: { offer: Offer }) {
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${OFFER_STYLES[offer.status]}`}>
-      {OFFER_LABELS[offer.status]}
-    </span>
-  );
+  return <StatusChip label={OFFER_LABELS[offer.status]} tone={OFFER_TONES[offer.status]} />;
 }
 
 /** Accept, reject and withdraw fire straight away; a counter needs a number. */
@@ -66,45 +64,6 @@ function OfferActions({ offer, onChanged }: { offer: Offer; onChanged: () => voi
     }
   }
 
-  if (countering) {
-    return (
-      <form
-        className="mt-2 flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          void run(() =>
-            respondToOffer(offer.id, 'COUNTER', {
-              amount: Number(form.get('amount')),
-              message: String(form.get('message') || '') || undefined,
-            }),
-          );
-        }}
-      >
-        <label className="block">
-          <span className="text-xs font-medium">Counter at (₹)</span>
-          <input
-            name="amount"
-            type="number"
-            min={1}
-            required
-            autoFocus
-            defaultValue={offer.amount}
-            className={`${fieldClass} mt-1 block w-40`}
-          />
-        </label>
-        <input name="message" className={`${fieldClass} flex-1`} placeholder="Message (optional)" />
-        <Button type="submit" disabled={busy}>
-          Send counter
-        </Button>
-        <Button variant="ghost" onClick={() => setCountering(false)}>
-          Cancel
-        </Button>
-        {error && <ErrorNote message={error} />}
-      </form>
-    );
-  }
-
   const variantFor = (action: OfferAction) =>
     action === 'REJECT' || action === 'WITHDRAW'
       ? 'danger'
@@ -113,25 +72,85 @@ function OfferActions({ offer, onChanged }: { offer: Offer; onChanged: () => voi
         : 'ghost';
 
   return (
-    <div className="mt-2 flex flex-wrap gap-2">
-      {offer.availableActions.map((action) =>
-        action === 'COUNTER' ? (
-          <Button key={action} variant="ghost" disabled={busy} onClick={() => setCountering(true)}>
-            Counter
+    <AnimatePresence mode="wait" initial={false}>
+      {countering ? (
+        <motion.form
+          key="countering"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="mt-2 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            void run(() =>
+              respondToOffer(offer.id, 'COUNTER', {
+                amount: Number(form.get('amount')),
+                message: String(form.get('message') || '') || undefined,
+              }),
+            );
+          }}
+        >
+          <label className="block">
+            <span className="text-xs font-medium">Counter at (₹)</span>
+            <input
+              name="amount"
+              type="number"
+              min={1}
+              required
+              autoFocus
+              defaultValue={offer.amount}
+              className={`${fieldClass} mt-1 block w-40`}
+            />
+          </label>
+          <input
+            name="message"
+            className={`${fieldClass} flex-1`}
+            placeholder="Message (optional)"
+          />
+          <Button type="submit" disabled={busy}>
+            Send counter
           </Button>
-        ) : (
-          <Button
-            key={action}
-            variant={variantFor(action)}
-            disabled={busy}
-            onClick={() => void run(() => respondToOffer(offer.id, action))}
-          >
-            {OFFER_ACTION_LABELS[action]}
+          <Button variant="ghost" onClick={() => setCountering(false)}>
+            Cancel
           </Button>
-        ),
+          {error && <ErrorNote message={error} />}
+        </motion.form>
+      ) : (
+        <motion.div
+          key="actions"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="mt-2 flex flex-wrap gap-2"
+        >
+          {offer.availableActions.map((action) =>
+            action === 'COUNTER' ? (
+              <Button
+                key={action}
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setCountering(true)}
+              >
+                Counter
+              </Button>
+            ) : (
+              <Button
+                key={action}
+                variant={variantFor(action)}
+                disabled={busy}
+                onClick={() => void run(() => respondToOffer(offer.id, action))}
+              >
+                {OFFER_ACTION_LABELS[action]}
+              </Button>
+            ),
+          )}
+          {error && <ErrorNote message={error} />}
+        </motion.div>
       )}
-      {error && <ErrorNote message={error} />}
-    </div>
+    </AnimatePresence>
   );
 }
 
@@ -141,53 +160,65 @@ function BookingForm({ offer, onChanged }: { offer: Offer; onChanged: () => void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!open) {
-    return (
-      <div className="mt-2">
-        <Button onClick={() => setOpen(true)}>Record booking</Button>
-      </div>
-    );
-  }
-
   return (
-    <form
-      className="mt-2 flex flex-wrap items-end gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const amount = Number(new FormData(event.currentTarget).get('tokenAmount'));
-        setBusy(true);
-        setError(null);
-        recordDeal(offer.id, amount)
-          .then(() => {
-            setOpen(false);
-            onChanged();
-          })
-          .catch((caught: unknown) =>
-            setError(caught instanceof Error ? caught.message : 'That booking was refused'),
-          )
-          .finally(() => setBusy(false));
-      }}
-    >
-      <label className="block">
-        <span className="text-xs font-medium">Token received (₹)</span>
-        <input
-          name="tokenAmount"
-          type="number"
-          min={1}
-          max={Number(offer.amount)}
-          required
-          autoFocus
-          className={`${fieldClass} mt-1 block w-40`}
-        />
-      </label>
-      <Button type="submit" disabled={busy}>
-        {busy ? 'Recording…' : 'Confirm booking'}
-      </Button>
-      <Button variant="ghost" onClick={() => setOpen(false)}>
-        Cancel
-      </Button>
-      {error && <ErrorNote message={error} />}
-    </form>
+    <AnimatePresence mode="wait" initial={false}>
+      {open ? (
+        <motion.form
+          key="open"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="mt-2 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const amount = Number(new FormData(event.currentTarget).get('tokenAmount'));
+            setBusy(true);
+            setError(null);
+            recordDeal(offer.id, amount)
+              .then(() => {
+                setOpen(false);
+                onChanged();
+              })
+              .catch((caught: unknown) =>
+                setError(caught instanceof Error ? caught.message : 'That booking was refused'),
+              )
+              .finally(() => setBusy(false));
+          }}
+        >
+          <label className="block">
+            <span className="text-xs font-medium">Token received (₹)</span>
+            <input
+              name="tokenAmount"
+              type="number"
+              min={1}
+              max={Number(offer.amount)}
+              required
+              autoFocus
+              className={`${fieldClass} mt-1 block w-40`}
+            />
+          </label>
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Recording…' : 'Confirm booking'}
+          </Button>
+          <Button variant="ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          {error && <ErrorNote message={error} />}
+        </motion.form>
+      ) : (
+        <motion.div
+          key="closed"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="mt-2"
+        >
+          <Button onClick={() => setOpen(true)}>Record booking</Button>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -212,12 +243,17 @@ export function OfferThreads({
   const canBook = user.role === 'BROKER' || user.role === 'ADMIN';
 
   return (
-    <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+    <motion.ul
+      variants={listContainer}
+      initial="hidden"
+      animate="show"
+      className="divide-y divide-slate-100 dark:divide-slate-800"
+    >
       {threadsOf(offers).map(({ rootId, offers: thread, last }) => {
         return (
-          <li key={rootId} className="py-4">
+          <motion.li key={rootId} variants={listItem} className="py-4">
             {showProperty && (
-              <p className="mb-2 text-sm font-medium">
+              <p className="mb-3 text-sm font-bold">
                 {last.propertyTitle}
                 <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">
                   {last.clientName} · {last.brokerName}
@@ -225,26 +261,29 @@ export function OfferThreads({
               </p>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {thread.map((offer) => (
-                <div
+                <motion.div
                   key={offer.id}
-                  className={`max-w-[85%] rounded-lg px-3 py-2 ${
+                  variants={listItem}
+                  className={`max-w-[85%] rounded-xl px-4 py-3 ring-1 ring-inset ${
                     offer.party === 'CLIENT'
-                      ? 'bg-sky-50 dark:bg-sky-950/40'
-                      : 'ml-auto bg-amber-50 dark:bg-amber-950/40'
+                      ? 'bg-sky-50 ring-sky-500/15 dark:bg-sky-950/40'
+                      : 'ml-auto bg-amber-50 ring-amber-500/15 dark:bg-amber-950/40'
                   }`}
                 >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-lg font-semibold">{formatPrice(offer.amount)}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="tnum font-display text-xl font-extrabold tracking-tight">
+                      {formatPrice(offer.amount)}
+                    </span>
                     <StatusPill offer={offer} />
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                  <p className="mt-1 text-2xs text-slate-600 dark:text-slate-400">
                     {offer.party === 'CLIENT' ? 'Client side' : 'Owner side'} · {offer.placedByName}{' '}
                     · {new Date(offer.createdAt).toLocaleString()}
                   </p>
-                  {offer.message && <p className="mt-1 text-sm">{offer.message}</p>}
-                </div>
+                  {offer.message && <p className="mt-1.5 text-sm">{offer.message}</p>}
+                </motion.div>
               ))}
             </div>
 
@@ -255,9 +294,9 @@ export function OfferThreads({
               bookedOfferIds &&
               last.status === 'ACCEPTED' &&
               !bookedOfferIds.has(last.id) && <BookingForm offer={last} onChanged={onChanged} />}
-          </li>
+          </motion.li>
         );
       })}
-    </ul>
+    </motion.ul>
   );
 }

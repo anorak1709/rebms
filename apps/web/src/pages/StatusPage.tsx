@@ -1,18 +1,16 @@
 import { ReadinessReport } from '@rebms/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card } from '../components/ui';
+import { Button, Card, StatusChip, type Tone } from '../components/ui';
 
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'ready'; report: ReadinessReport }
   | { kind: 'failed'; message: string };
 
-const STATUS_STYLES: Record<ReadinessReport['status'], string> = {
-  ok: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-400/20',
-  degraded:
-    'bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-950 dark:text-amber-300 dark:ring-amber-400/20',
-  error:
-    'bg-rose-50 text-rose-800 ring-rose-600/20 dark:bg-rose-950 dark:text-rose-300 dark:ring-rose-400/20',
+const READINESS_TONES: Record<ReadinessReport['status'], Tone> = {
+  ok: 'positive',
+  degraded: 'pending',
+  error: 'negative',
 };
 
 export function StatusPage() {
@@ -46,7 +44,7 @@ export function StatusPage() {
 
   return (
     <Card>
-      <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
         Stack status
       </h2>
 
@@ -60,11 +58,10 @@ export function StatusPage() {
       {state.kind === 'ready' && (
         <>
           <div className="mt-4 flex items-center justify-between gap-4">
-            <span
-              className={`rounded-full px-3 py-1 font-mono text-xs uppercase tracking-wider ring-1 ring-inset ${STATUS_STYLES[state.report.status]}`}
-            >
-              {state.report.status}
-            </span>
+            <StatusChip
+              label={state.report.status.toUpperCase()}
+              tone={READINESS_TONES[state.report.status]}
+            />
             <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
               v{state.report.version} · up {state.report.uptimeSeconds}s
             </span>

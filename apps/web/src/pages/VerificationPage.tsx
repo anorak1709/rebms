@@ -40,7 +40,7 @@ export function VerificationPage({ user }: { user: AuthUser }) {
 
   return (
     <Card>
-      <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
         Awaiting verification{items && ` · ${items.length}`}
       </h2>
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">

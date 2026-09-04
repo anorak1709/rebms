@@ -159,7 +159,7 @@ export function ListingDetail({
 
       {property.allowedTransitions.length > 0 && (
         <Card>
-          <h3 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <h3 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
             Actions
           </h3>
 
@@ -219,7 +219,7 @@ export function ListingDetail({
           withholds review history the same way it withholds documents. */}
       {property.statusHistory.length > 0 && (
         <Card>
-          <h3 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <h3 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
             History
           </h3>
           <ul className="mt-3 space-y-2 text-sm">

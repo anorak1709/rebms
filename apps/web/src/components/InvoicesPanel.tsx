@@ -1,4 +1,5 @@
 import type { AuthUser, Deal, Invoice } from '@rebms/shared';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useState } from 'react';
 import { fetchDeals } from '../lib/deals';
 import {
@@ -7,11 +8,12 @@ import {
   formatRate,
   formatRupees,
   INVOICE_LABELS,
-  INVOICE_STYLES,
+  INVOICE_TONES,
   markInvoicePaid,
   raiseInvoice,
 } from '../lib/finance';
-import { Button, ErrorNote, fieldClass } from './ui';
+import { listContainer, listItem, panelVariants } from '../lib/motion';
+import { Button, ErrorNote, StatusChip, fieldClass } from './ui';
 
 function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
   return (
@@ -31,13 +33,16 @@ function Row({ label, value, strong = false }: { label: string; value: string; s
  */
 function InvoiceDocument({ invoice }: { invoice: Invoice }) {
   return (
-    <div className="printable rounded-lg border border-slate-200 bg-white p-8 text-sm dark:border-slate-800 dark:bg-slate-900/40">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
+    <div className="printable rounded-xl border border-slate-200 bg-white p-8 text-sm shadow-soft dark:border-slate-800 dark:bg-slate-900/40">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5 dark:border-slate-800">
         <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+          <p className="flex items-center gap-2 font-mono text-2xs uppercase tracking-widest text-slate-500">
+            <span className="brand-gradient grid h-6 w-6 place-items-center rounded-sm font-display text-2xs font-extrabold text-white">
+              R
+            </span>
             REBMS
           </p>
-          <h3 className="mt-1 text-lg font-semibold">Commission invoice</h3>
+          <h3 className="mt-2 text-xl font-bold tracking-tight">Commission invoice</h3>
         </div>
         <div className="text-right">
           <p className="font-mono text-base font-semibold">{invoice.number}</p>
@@ -45,10 +50,11 @@ function InvoiceDocument({ invoice }: { invoice: Invoice }) {
             Issued {new Date(invoice.issuedAt).toLocaleDateString()} · due{' '}
             {new Date(invoice.dueAt).toLocaleDateString()}
           </p>
-          <span
-            className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${INVOICE_STYLES[invoice.status]}`}
-          >
-            {INVOICE_LABELS[invoice.status]}
+          <span className="mt-2 inline-block">
+            <StatusChip
+              label={INVOICE_LABELS[invoice.status]}
+              tone={INVOICE_TONES[invoice.status]}
+            />
           </span>
         </div>
       </div>
@@ -122,84 +128,103 @@ function InvoiceActions({
 
   const open = invoice.status !== 'PAID' && invoice.status !== 'CANCELLED';
 
-  if (mode === 'pay') {
-    return (
-      <form
-        className="mt-4 flex flex-wrap items-end gap-2 print-hidden"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const reference = String(new FormData(event.currentTarget).get('paymentReference'));
-          void run(() => markInvoicePaid(invoice.id, reference));
-        }}
-      >
-        <label className="block flex-1">
-          <span className="text-xs font-medium">Payment reference</span>
-          <input
-            name="paymentReference"
-            required
-            autoFocus
-            placeholder="NEFT/2026/09/0042"
-            className={`${fieldClass} mt-1 block w-full`}
-          />
-        </label>
-        <Button type="submit" disabled={busy}>
-          Mark paid
-        </Button>
-        <Button variant="ghost" onClick={() => setMode('none')}>
-          Cancel
-        </Button>
-        {error && <ErrorNote message={error} />}
-      </form>
-    );
-  }
-
-  if (mode === 'dispute') {
-    return (
-      <form
-        className="mt-4 space-y-2 print-hidden"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const reason = String(new FormData(event.currentTarget).get('reason'));
-          void run(() => disputeInvoice(invoice.id, reason));
-        }}
-      >
-        <label className="block">
-          <span className="text-xs font-medium">What is wrong with this invoice?</span>
-          <textarea
-            name="reason"
-            rows={3}
-            required
-            autoFocus
-            placeholder="The finance team sees this, so name the figure you disagree with."
-            className={`${fieldClass} mt-1 block w-full`}
-          />
-        </label>
-        <div className="flex gap-2">
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {mode === 'pay' && (
+        <motion.form
+          key="pay"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="mt-4 flex flex-wrap items-end gap-2 print-hidden"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const reference = String(new FormData(event.currentTarget).get('paymentReference'));
+            void run(() => markInvoicePaid(invoice.id, reference));
+          }}
+        >
+          <label className="block flex-1">
+            <span className="text-xs font-medium">Payment reference</span>
+            <input
+              name="paymentReference"
+              required
+              autoFocus
+              placeholder="NEFT/2026/09/0042"
+              className={`${fieldClass} mt-1 block w-full`}
+            />
+          </label>
           <Button type="submit" disabled={busy}>
-            Raise dispute
+            Mark paid
           </Button>
           <Button variant="ghost" onClick={() => setMode('none')}>
             Cancel
           </Button>
-        </div>
-        {error && <ErrorNote message={error} />}
-      </form>
-    );
-  }
-
-  return (
-    <div className="mt-4 flex flex-wrap gap-2 print-hidden">
-      <Button variant="ghost" onClick={() => window.print()}>
-        Print / save as PDF
-      </Button>
-      {open && user.role === 'ADMIN' && <Button onClick={() => setMode('pay')}>Mark paid</Button>}
-      {open && invoice.status !== 'DISPUTED' && (
-        <Button variant="danger" onClick={() => setMode('dispute')}>
-          Dispute
-        </Button>
+          {error && <ErrorNote message={error} />}
+        </motion.form>
       )}
-      {error && <ErrorNote message={error} />}
-    </div>
+
+      {mode === 'dispute' && (
+        <motion.form
+          key="dispute"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="mt-4 space-y-2 print-hidden"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const reason = String(new FormData(event.currentTarget).get('reason'));
+            void run(() => disputeInvoice(invoice.id, reason));
+          }}
+        >
+          <label className="block">
+            <span className="text-xs font-medium">What is wrong with this invoice?</span>
+            <textarea
+              name="reason"
+              rows={3}
+              required
+              autoFocus
+              placeholder="The finance team sees this, so name the figure you disagree with."
+              className={`${fieldClass} mt-1 block w-full`}
+            />
+          </label>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>
+              Raise dispute
+            </Button>
+            <Button variant="ghost" onClick={() => setMode('none')}>
+              Cancel
+            </Button>
+          </div>
+          {error && <ErrorNote message={error} />}
+        </motion.form>
+      )}
+
+      {mode === 'none' && (
+        <motion.div
+          key="none"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="mt-4 flex flex-wrap gap-2 print-hidden"
+        >
+          <Button variant="ghost" onClick={() => window.print()}>
+            Print / save as PDF
+          </Button>
+          {open && user.role === 'ADMIN' && (
+            <Button onClick={() => setMode('pay')}>Mark paid</Button>
+          )}
+          {open && invoice.status !== 'DISPUTED' && (
+            <Button variant="danger" onClick={() => setMode('dispute')}>
+              Dispute
+            </Button>
+          )}
+          {error && <ErrorNote message={error} />}
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -287,86 +312,107 @@ export function InvoicesPanel({ user }: { user: AuthUser }) {
 
   const selected = invoices?.find((invoice) => invoice.id === selectedId);
 
-  if (selected) {
-    return (
-      <div>
-        <button
-          type="button"
-          onClick={() => setSelectedId(null)}
-          className="print-hidden text-sm text-slate-500 underline-offset-4 hover:underline dark:text-slate-400"
-        >
-          ← All invoices
-        </button>
-        <div className="mt-3">
-          <InvoiceDocument invoice={selected} />
-        </div>
-        <InvoiceActions invoice={selected} user={user} onChanged={() => void load()} />
-      </div>
-    );
-  }
-
   const invoicedDealIds = new Set(invoices?.map((invoice) => invoice.dealId));
   const invoiceable = deals.filter(
     (deal) => deal.status === 'COMPLETED' && !invoicedDealIds.has(deal.id),
   );
 
   return (
-    <div className="space-y-6">
-      {user.role === 'ADMIN' && invoices && (
-        <div>
-          <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Raise an invoice
-          </h2>
+    <AnimatePresence mode="wait" initial={false}>
+      {selected ? (
+        <motion.div
+          key="detail"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedId(null)}
+            className="print-hidden text-sm text-slate-500 underline-offset-4 hover:underline dark:text-slate-400"
+          >
+            ← All invoices
+          </button>
           <div className="mt-3">
-            <RaiseInvoiceForm deals={invoiceable} onRaised={() => void load()} />
+            <InvoiceDocument invoice={selected} />
           </div>
-        </div>
-      )}
+          <InvoiceActions invoice={selected} user={user} onChanged={() => void load()} />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="list"
+          variants={panelVariants}
+          initial="hidden"
+          animate="show"
+          exit="exit"
+          className="space-y-6"
+        >
+          {user.role === 'ADMIN' && invoices && (
+            <div>
+              <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                Raise an invoice
+              </h2>
+              <div className="mt-3">
+                <RaiseInvoiceForm deals={invoiceable} onRaised={() => void load()} />
+              </div>
+            </div>
+          )}
 
-      <div>
-        <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Invoices{invoices && ` · ${invoices.length}`}
-        </h2>
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+              Invoices{invoices && ` · ${invoices.length}`}
+            </h2>
 
-        {error && (
-          <div className="mt-4">
-            <ErrorNote message={error} />
-          </div>
-        )}
+            {error && (
+              <div className="mt-4">
+                <ErrorNote message={error} />
+              </div>
+            )}
 
-        {invoices?.length === 0 && (
-          <p className="mt-6 text-sm text-slate-500 dark:text-slate-400">
-            No invoices yet. Commission is billed once a deal closes.
-          </p>
-        )}
+            {invoices?.length === 0 && (
+              <p className="mt-6 text-sm text-slate-500 dark:text-slate-400">
+                No invoices yet. Commission is billed once a deal closes.
+              </p>
+            )}
 
-        <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-          {invoices?.map((invoice) => (
-            <li key={invoice.id}>
-              <button
-                type="button"
-                onClick={() => setSelectedId(invoice.id)}
-                className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
-              >
-                <div className="min-w-0">
-                  <p className="font-mono text-sm">{invoice.number}</p>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    {invoice.propertyTitle} · {invoice.brokerName}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-semibold">{formatRupees(invoice.totalCommission)}</span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${INVOICE_STYLES[invoice.status]}`}
+            <motion.ul
+              variants={listContainer}
+              initial="hidden"
+              animate="show"
+              className="mt-2 divide-y divide-slate-100 dark:divide-slate-800"
+            >
+              {invoices?.map((invoice) => (
+                <motion.li key={invoice.id} variants={listItem}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(invoice.id)}
+                    className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
                   >
-                    {INVOICE_LABELS[invoice.status]}
-                  </span>
-                </div>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        {invoice.number}
+                      </p>
+                      <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+                        {invoice.propertyTitle} · {invoice.brokerName}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="tnum font-display text-lg font-extrabold tracking-tight">
+                        {formatRupees(invoice.totalCommission)}
+                      </span>
+                      <StatusChip
+                        label={INVOICE_LABELS[invoice.status]}
+                        tone={INVOICE_TONES[invoice.status]}
+                      />
+                    </div>
+                  </button>
+                </motion.li>
+              ))}
+            </motion.ul>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

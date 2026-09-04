@@ -13,6 +13,7 @@ import {
   type SaveLocalityRequest,
 } from '@rebms/shared';
 import { z } from 'zod';
+import type { Tone } from '../components/ui';
 import { apiGet, apiSend, apiVoid } from './api';
 
 const LocalityList = z.array(Locality);
@@ -104,18 +105,16 @@ export const STATUS_LABELS: Record<PropertyStatus, string> = {
   WITHDRAWN: 'Withdrawn',
 };
 
-export const STATUS_STYLES: Record<PropertyStatus, string> = {
-  DRAFT: 'bg-slate-100 text-slate-700 ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300',
-  PENDING_VERIFICATION:
-    'bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-950 dark:text-amber-300',
-  REJECTED: 'bg-rose-50 text-rose-800 ring-rose-600/20 dark:bg-rose-950 dark:text-rose-300',
-  AVAILABLE:
-    'bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-950 dark:text-emerald-300',
-  UNDER_NEGOTIATION: 'bg-sky-50 text-sky-800 ring-sky-600/20 dark:bg-sky-950 dark:text-sky-300',
-  BOOKED: 'bg-violet-50 text-violet-800 ring-violet-600/20 dark:bg-violet-950 dark:text-violet-300',
-  SOLD: 'bg-slate-900 text-white ring-slate-900/20 dark:bg-slate-100 dark:text-slate-900',
-  RENTED: 'bg-slate-900 text-white ring-slate-900/20 dark:bg-slate-100 dark:text-slate-900',
-  WITHDRAWN: 'bg-slate-100 text-slate-500 ring-slate-400/20 dark:bg-slate-800 dark:text-slate-400',
+export const STATUS_TONES: Record<PropertyStatus, Tone> = {
+  DRAFT: 'neutral',
+  PENDING_VERIFICATION: 'pending',
+  REJECTED: 'negative',
+  AVAILABLE: 'positive',
+  UNDER_NEGOTIATION: 'active',
+  BOOKED: 'active',
+  SOLD: 'positive',
+  RENTED: 'positive',
+  WITHDRAWN: 'neutral',
 };
 
 /** ₹ with Indian digit grouping, from the decimal string the API returns. */

@@ -7,6 +7,7 @@ import {
   type ReportRange,
 } from '@rebms/shared';
 import { z } from 'zod';
+import type { Tone } from '../components/ui';
 import { apiBlob, apiGet, apiSend } from './api';
 
 const InvoiceList = z.array(Invoice);
@@ -76,10 +77,10 @@ export const INVOICE_LABELS: Record<InvoiceStatus, string> = {
   CANCELLED: 'Cancelled',
 };
 
-export const INVOICE_STYLES: Record<InvoiceStatus, string> = {
-  ISSUED: 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
-  PAID: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-  OVERDUE: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  DISPUTED: 'bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
-  CANCELLED: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+export const INVOICE_TONES: Record<InvoiceStatus, Tone> = {
+  ISSUED: 'active',
+  PAID: 'positive',
+  OVERDUE: 'pending',
+  DISPUTED: 'negative',
+  CANCELLED: 'neutral',
 };

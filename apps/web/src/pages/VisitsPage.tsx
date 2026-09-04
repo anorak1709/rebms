@@ -1,6 +1,6 @@
 import type { AuthUser, InterestLevel, SiteVisit, VisitStatus } from '@rebms/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, ErrorNote } from '../components/ui';
+import { Button, Card, ErrorNote, StatusChip, type Tone } from '../components/ui';
 import {
   defaultSlot,
   fetchVisits,
@@ -11,12 +11,12 @@ import {
   VISIT_LABELS,
 } from '../lib/visits';
 
-const STATUS_STYLE: Record<VisitStatus, string> = {
-  PROPOSED: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  CONFIRMED: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-  COMPLETED: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900',
-  CANCELLED: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-  NO_SHOW: 'bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
+const VISIT_TONES: Record<VisitStatus, Tone> = {
+  PROPOSED: 'pending',
+  CONFIRMED: 'active',
+  COMPLETED: 'positive',
+  CANCELLED: 'neutral',
+  NO_SHOW: 'negative',
 };
 
 const INTEREST: InterestLevel[] = ['HOT', 'WARM', 'COLD'];
@@ -176,7 +176,7 @@ export function VisitsPage({ user }: { user: AuthUser }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
           Site visits{shown && ` · ${shown.length}`}
         </h2>
         <label className="flex items-center gap-2 text-sm">
@@ -225,11 +225,7 @@ export function VisitsPage({ user }: { user: AuthUser }) {
                   </p>
                 )}
               </div>
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[visit.status]}`}
-              >
-                {VISIT_LABELS[visit.status]}
-              </span>
+              <StatusChip label={VISIT_LABELS[visit.status]} tone={VISIT_TONES[visit.status]} />
             </div>
             <VisitActions visit={visit} onDone={() => void load()} />
           </li>
